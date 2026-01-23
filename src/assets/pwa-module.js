@@ -2,7 +2,7 @@ let deferredPrompt;
 
 function initPWA() {
     const installButton = document.getElementById('pwa-install-button');
-    
+
     if (!installButton) return;
     window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
@@ -13,14 +13,14 @@ function initPWA() {
     // Handle install button click
     installButton.addEventListener('click', async () => {
         if (!deferredPrompt) return;
-        
+
         deferredPrompt.prompt();
         const { outcome } = await deferredPrompt.userChoice;
-        
+
         if (outcome === 'accepted') {
             setInstallButtonToInstalled();
         }
-        
+
         deferredPrompt = null;
     });
 
@@ -38,15 +38,15 @@ function initPWA() {
 function setInstallButtonToInstalled() {
     const installButton = document.getElementById('pwa-install-button');
     if (!installButton) return;
-    
+
     const installIcon = installButton.querySelector('.install-icon');
     const installedIcon = installButton.querySelector('.installed-icon');
     const installText = installButton.querySelector('.install-text');
-    
+
     if (installIcon) installIcon.style.display = 'none';
     if (installedIcon) installedIcon.style.display = 'block';
     if (installText) installText.textContent = 'Installed';
-    
+
     installButton.disabled = true;
     installButton.style.opacity = '0.6';
 }
@@ -55,7 +55,7 @@ async function registerServiceWorker() {
     if ('serviceWorker' in navigator) {
         try {
             const registration = await navigator.serviceWorker.register('./service-worker.js', {
-                scope: './src/'
+                scope: './'
             });
         } catch (error) {
         }
