@@ -1,19 +1,4 @@
-let CCaptureLoaded = false;
-
-async function loadCCaptureLibrary() {
-    if (CCaptureLoaded) return;
-    
-    return new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = './assets/CCapture.all.min.js';
-        script.onload = () => {
-            CCaptureLoaded = true;
-            resolve();
-        };
-        script.onerror = () => reject(new Error('Failed to load CCapture.js'));
-        document.head.appendChild(script);
-    });
-}
+import { Output, WebMOutputFormat, Mp4OutputFormat, MovOutputFormat, MkvOutputFormat, BufferTarget, CanvasSource, QUALITY_HIGH } from 'mediabunny';
 
 // Function to draw only the object without background for transparent PNG export
 async function drawObjectOnly(ctx, canvas, state, elapsedTime = 0, drawFinalObject, getAdvancedTransform, getVisualStateAtTime, layerImages, maskImages, hexToRgba) {
@@ -23,22 +8,22 @@ async function drawObjectOnly(ctx, canvas, state, elapsedTime = 0, drawFinalObje
     ctx.save();
     // Clear canvas with transparency
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    
+
     const animState = objectState.animation;
     const isSimpleMode = animState.mode === 'simple';
     const totalDuration = state.export.duration;
     let timeInSeconds = elapsedTime / 1000;
-    
+
     let transform, isPaperAnimActive = false, paperFrameIndex = 0, currentLayer = null, currentMask = null;
-    
+
     if (isSimpleMode) {
-        transform = { 
-            x: objectState.image.offset.x, 
-            y: objectState.image.offset.y, 
-            scale: objectState.image.size, 
-            rotation: objectState.image.rotation 
+        transform = {
+            x: objectState.image.offset.x,
+            y: objectState.image.offset.y,
+            scale: objectState.image.size,
+            rotation: objectState.image.rotation
         };
-        
+
         // Handle simple paper animation
         const animDuration = 1.0, frameDuration = animDuration / 6.0;
         if (animState.simple.previewing) {
@@ -66,7 +51,7 @@ async function drawObjectOnly(ctx, canvas, state, elapsedTime = 0, drawFinalObje
         if (getAdvancedTransform) {
             const { transform: advTransform, prevKeyframe, nextKeyframe } = getAdvancedTransform(timeInSeconds, objectState);
             transform = advTransform;
-            
+
             if (prevKeyframe && nextKeyframe) {
                 const paperAnimType = prevKeyframe.paperAnim;
                 const segmentDuration = nextKeyframe.time - prevKeyframe.time;
@@ -82,48 +67,48 @@ async function drawObjectOnly(ctx, canvas, state, elapsedTime = 0, drawFinalObje
             }
         } else {
             // Fallback to basic transform
-            transform = { 
-                x: objectState.image.offset.x, 
-                y: objectState.image.offset.y, 
-                scale: objectState.image.size, 
-                rotation: objectState.image.rotation 
+            transform = {
+                x: objectState.image.offset.x,
+                y: objectState.image.offset.y,
+                scale: objectState.image.size,
+                rotation: objectState.image.rotation
             };
         }
     }
-    
+
     if (!transform) {
         ctx.restore();
         return;
     }
-    
+
     // Calculate object positioning and scaling
     const canvasAspect = canvas.width / canvas.height;
     const imageAspect = objectState.image.element.width / objectState.image.element.height;
-    const baseScale = (canvasAspect > imageAspect) ? 
-        canvas.height / objectState.image.element.height : 
+    const baseScale = (canvasAspect > imageAspect) ?
+        canvas.height / objectState.image.element.height :
         canvas.width / objectState.image.element.width;
     const finalScale = baseScale * (transform.scale / 100);
     const finalW = objectState.image.element.width * finalScale;
     const finalH = objectState.image.element.height * finalScale;
-    
+
     const imgBaseOffsetX = (canvas.width * transform.x) / 100;
     const imgBaseOffsetY = (canvas.height * transform.y) / 100;
     const totalOffsetX = imgBaseOffsetX + objectState.movement.positionOffset.x;
     const totalOffsetY = imgBaseOffsetY + objectState.movement.positionOffset.y;
-    
+
     // Get paper animation layers if active
     if (isPaperAnimActive && layerImages && maskImages) {
         currentLayer = layerImages[paperFrameIndex];
         currentMask = maskImages[paperFrameIndex];
     }
-    
+
     const isTornEdgesEnabled = objectState.stroke.enabled;
-    
+
     // Draw the final object using the drawFinalObject function
     let finalStampSource;
     if (drawFinalObject) {
         finalStampSource = drawFinalObject(
-            objectState, finalW, finalH, totalOffsetX, totalOffsetY, 
+            objectState, finalW, finalH, totalOffsetX, totalOffsetY,
             isTornEdgesEnabled, currentLayer, currentMask
         );
     } else {
@@ -134,54 +119,54 @@ async function drawObjectOnly(ctx, canvas, state, elapsedTime = 0, drawFinalObje
         const stampCtx = finalStampSource.getContext('2d');
         stampCtx.drawImage(objectState.image.element, 0, 0, finalW, finalH);
     }
-    
+
     ctx.save();
-    
+
     // Apply shadow if enabled
     if (objectState.shadow.enabled) {
         const baseResolution = 720;
         const currentResolution = canvas.height;
         const resolutionScaleFactor = currentResolution / baseResolution;
-        
+
         if (hexToRgba) {
             ctx.shadowColor = hexToRgba(objectState.shadow.color, objectState.shadow.opacity / 100);
         } else {
             // Fallback color conversion
             ctx.shadowColor = `rgba(${parseInt(objectState.shadow.color.slice(1, 3), 16)}, ${parseInt(objectState.shadow.color.slice(3, 5), 16)}, ${parseInt(objectState.shadow.color.slice(5, 7), 16)}, ${objectState.shadow.opacity / 100})`;
         }
-        
+
         ctx.shadowBlur = objectState.shadow.blur * resolutionScaleFactor;
         ctx.shadowOffsetX = objectState.shadow.offsetX * resolutionScaleFactor;
         ctx.shadowOffsetY = (objectState.shadow.offsetY * -1) * resolutionScaleFactor;
     }
-    
+
     // Apply transformations
     ctx.translate(canvas.width / 2 + totalOffsetX, canvas.height / 2 + (totalOffsetY * -1));
     if (objectState.movement.enabled || transform.rotation !== 0) {
         const totalRotation = transform.rotation + objectState.movement.rotation;
         ctx.rotate(totalRotation * Math.PI / 180);
     }
-    
+
     // Draw the final object
     ctx.drawImage(finalStampSource, -finalStampSource.width / 2, -finalStampSource.height / 2);
-    
+
     ctx.restore();
     ctx.restore();
 }
 
 async function startExport(
-    state, 
-    translations, 
-    canvas, 
-    ctx, 
-    draw, 
-    updateMovement, 
-    updatePaperFoldOverlay, 
-    animationFrameId, 
-    requestAnimationFrame, 
-    showTopNotification, 
-    generateTornEdgeCache, 
-    resizeAndRedrawAll, 
+    state,
+    translations,
+    canvas,
+    ctx,
+    draw,
+    updateMovement,
+    updatePaperFoldOverlay,
+    animationFrameId,
+    requestAnimationFrame,
+    showTopNotification,
+    generateTornEdgeCache,
+    resizeAndRedrawAll,
     DEFAULT_OBJECT_STATE,
     RESOLUTION_MAPS,
     objectCanvas,
@@ -199,17 +184,7 @@ async function startExport(
     hexToRgba,
     timingRef
 ) {
-    const exportFormat = state.export.format || 'webm';
-    
-    // For video export, load CCapture.js
-    if (exportFormat === 'webm') {
-        try {
-            await loadCCaptureLibrary();
-        } catch (error) {
-            showTopNotification("exportError");
-            return;
-        }
-    }
+    const exportFormat = state.export.format || 'mp4';
 
     isExporting = true;
     const hasAnyImage = state.object.image.element || state.background.element;
@@ -233,11 +208,11 @@ async function startExport(
     progressBarFill.textContent = '0%';
     exportTitle.textContent = translations[state.language].preparingExportCanvas || 'Menyiapkan kanvas ekspor...';
     await new Promise(resolve => setTimeout(resolve, 100));
-    
+
     // Pause animation to focus computational resources on export
     const wasPlayingBeforeExport = state.object.animation.isPlaying;
     state.object.animation.isPlaying = false;
-    
+
     cancelAnimationFrame(animationFrameId);
 
     const exportResolutionKey = document.querySelector('#canvas-resolution-btns button.active')?.dataset.res || state.previewResolution;
@@ -253,7 +228,7 @@ async function startExport(
     const originalCanvasWidth = canvas.width;
     const originalCanvasHeight = canvas.height;
     const previewImageElement = state.object.image.element;
-    const originalImageSize = state.object.image.size; 
+    const originalImageSize = state.object.image.size;
 
     canvas.width = finalExportDims.width || finalExportDims.w;
     canvas.height = finalExportDims.height || finalExportDims.h;
@@ -273,24 +248,24 @@ async function startExport(
     if (state.object.image.originalElement) {
         let highResImg = state.object.image.originalElement;
         const isSVG = state.object.image.isSVG;
-        
+
         // For SVG, re-render at export resolution instead of upscaling
         if (isSVG && state.object.image.originalSVGSrc) {
             const exportWidth = finalExportDims.width || finalExportDims.w;
             const exportHeight = finalExportDims.height || finalExportDims.h;
-            
+
             // Calculate target size (80% of canvas as per original logic)
             const targetWidth = exportWidth * 0.8;
             const targetHeight = exportHeight * 0.8;
-            
+
             // Load SVG at native resolution
             const svgImg = new Image();
             svgImg.src = state.object.image.originalSVGSrc;
             await svgImg.decode();
-            
+
             const sourceAspectRatio = svgImg.width / svgImg.height;
             const targetAspectRatio = targetWidth / targetHeight;
-            
+
             let newWidth, newHeight;
             if (sourceAspectRatio > targetAspectRatio) {
                 newWidth = targetWidth;
@@ -299,14 +274,14 @@ async function startExport(
                 newHeight = targetHeight;
                 newWidth = newHeight * sourceAspectRatio;
             }
-            
+
             // Render SVG at export resolution
             const svgCanvas = document.createElement('canvas');
             svgCanvas.width = newWidth;
             svgCanvas.height = newHeight;
             const svgCtx = svgCanvas.getContext('2d');
             svgCtx.drawImage(svgImg, 0, 0, newWidth, newHeight);
-            
+
             const renderedSVG = new Image();
             renderedSVG.src = svgCanvas.toDataURL();
             await renderedSVG.decode();
@@ -349,7 +324,7 @@ async function startExport(
                 }
             }
         }
-        
+
         const paddingX = highResImg.width * 0.25;
         const paddingY = highResImg.height * 0.25;
         const paddedCanvas = document.createElement('canvas');
@@ -379,14 +354,14 @@ async function startExport(
     const cleanupAfterExport = () => {
         state.object.image.element = previewImageElement;
         state.object.image.size = originalImageSize;
-        
+
         canvas.width = originalCanvasWidth;
         canvas.height = originalCanvasHeight;
 
         // Restore animation state after export (restore to state before export started)
         state.object.animation.previewTime = savedPreviewTime;
         state.object.animation.isPlaying = wasPlayingBeforeExport;
-        
+
         // Restore animation timing
         timingRef.animationStartTime = savedAnimationStartTime;
         timingRef.pauseStartTime = savedPauseStartTime;
@@ -398,7 +373,7 @@ async function startExport(
         isExporting = false;
         isCacheGenerationNeeded = true;
         needsRedraw = true;
-        
+
         if (animationLoop && typeof animationLoop === 'function') {
             requestAnimationFrame(animationLoop);
         }
@@ -408,11 +383,11 @@ async function startExport(
     if (exportFormat === 'png' || exportFormat === 'jpg') {
         exportTitle.textContent = translations[state.language].exportingImage || 'Mengekspor Gambar...';
         await new Promise(resolve => setTimeout(resolve, 100));
-        
+
         // Calculate current playhead time
         let currentPlayheadTime = 0;
         const animState = state.object.animation;
-        
+
         if (animState.previewTime !== null) {
             // If there's a preview time (scrubbing/paused), use that
             currentPlayheadTime = animState.previewTime * 1000;
@@ -421,22 +396,22 @@ async function startExport(
             const elapsed = performance.now() - timingRef.animationStartTime;
             currentPlayheadTime = elapsed;
         }
-        
+
         // Update movement and overlay to match current playhead time
         updateMovement(currentPlayheadTime);
         updatePaperFoldOverlay(currentPlayheadTime);
-        
+
         // Set progress to 50%
         progressBarFill.style.width = '50%';
         progressBarFill.textContent = '50%';
-        
+
         // Draw the image at current playhead time
         await draw(currentPlayheadTime);
-        
+
         // Set progress to 90%
         progressBarFill.style.width = '90%';
         progressBarFill.textContent = '90%';
-        
+
         // Export the image
         let dataURL;
         if (exportFormat === 'png') {
@@ -446,7 +421,7 @@ async function startExport(
                 tempCanvas.width = canvas.width;
                 tempCanvas.height = canvas.height;
                 const tempCtx = tempCanvas.getContext('2d');
-                
+
                 // Draw only the object without background at current playhead time
                 await drawObjectOnly(tempCtx, tempCanvas, state, currentPlayheadTime, drawFinalObject, getAdvancedTransform, getVisualStateAtTime, layerImages, maskImages, hexToRgba);
                 dataURL = tempCanvas.toDataURL('image/png');
@@ -461,12 +436,12 @@ async function startExport(
             const quality = (state.export.jpgQuality || 95) / 100;
             dataURL = canvas.toDataURL('image/jpeg', quality);
         }
-        
+
         // Set progress to 100%
         progressBarFill.style.width = '100%';
         progressBarFill.textContent = '100%';
         exportTitle.textContent = `${translations[state.language].completing}...`;
-        
+
         // Download the image
         const filename = state.export.filename || 'paperima';
         const extension = exportFormat === 'png' ? '.png' : '.jpg';
@@ -475,16 +450,16 @@ async function startExport(
         link.download = `${filename}${extension}`;
         link.click();
         link.remove();
-        
+
         // Cleanup
         setTimeout(() => {
             cleanupAfterExport();
         }, 500);
-        
+
         return;
     }
 
-    // Video export logic continues below
+    // Video export logic continues below using Mediabunny
     exportTitle.textContent = translations[state.language].exportingVideo || 'Mengekspor Video...';
     await new Promise(resolve => setTimeout(resolve, 100));
 
@@ -497,48 +472,116 @@ async function startExport(
     const FRAME_RATE = state.export.fps;
     const FILENAME = state.export.filename || 'paperima';
     const TOTAL_FRAMES = DURATION_S * FRAME_RATE;
-    const capturer = new CCapture({ format: 'webm', framerate: FRAME_RATE, quality: 95, name: FILENAME });
+    const FRAME_DURATION = 1 / FRAME_RATE;
 
-    capturer.start();
-
-    async function processFrame(frame) {
-        if (isExportCancelled) {
-            capturer.stop();
-            cleanupAfterExport();
-            return;
-        }
-
-        if (frame > TOTAL_FRAMES) {
-            progressBarFill.textContent = '100%';
-            exportTitle.textContent = `${translations[state.language].completing}...`;
-            capturer.stop();
-            capturer.save(blob => {
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${FILENAME}.webm`;
-                a.click();
-                URL.revokeObjectURL(url);
-                a.remove();
-                cleanupAfterExport();
-            });
-            return;
-        }
-
-        const timestamp = (frame / FRAME_RATE) * 1000;
-        updateMovement(timestamp);
-        updatePaperFoldOverlay(timestamp);
-        await draw(timestamp);
-        capturer.capture(canvas);
-
-        const percentage = Math.round((frame / TOTAL_FRAMES) * 100);
-        progressBarFill.style.width = `${percentage}%`;
-        progressBarFill.textContent = `${percentage}%`;
-
-        requestAnimationFrame(() => processFrame(frame + 1));
+    // Determine correct format class and codec
+    let FormatClass, codec, ext, mimeType;
+    switch (exportFormat) {
+        case 'mov':
+            FormatClass = MovOutputFormat;
+            codec = 'avc';
+            ext = '.mov';
+            mimeType = 'video/quicktime';
+            break;
+        case 'mkv':
+            FormatClass = MkvOutputFormat;
+            codec = 'avc';
+            ext = '.mkv';
+            mimeType = 'video/x-matroska';
+            break;
+        case 'webm':
+            FormatClass = WebMOutputFormat;
+            codec = 'vp9';
+            ext = '.webm';
+            mimeType = 'video/webm';
+            break;
+        case 'mp4':
+        default:
+            FormatClass = Mp4OutputFormat;
+            codec = 'avc';
+            ext = '.mp4';
+            mimeType = 'video/mp4';
+            break;
     }
 
-    processFrame(0);
+    // Initialize Mediabunny Output
+    const output = new Output({
+        format: new FormatClass(),
+        target: new BufferTarget()
+    });
+
+    // Initialize Video Source from Canvas
+    const videoSource = new CanvasSource(canvas, {
+        codec: codec,
+        bitrate: QUALITY_HIGH,
+        // We let it deduce width/height from canvas
+    });
+
+    output.addVideoTrack(videoSource);
+
+    try {
+        await output.start();
+
+        async function processFrame(frame) {
+            try {
+                if (isExportCancelled) {
+                    // Not perfectly clean cancellation for mediabunny, but we stop the loop
+                    cleanupAfterExport();
+                    return;
+                }
+
+                if (frame >= TOTAL_FRAMES) {
+                    progressBarFill.textContent = '100%';
+                    exportTitle.textContent = `${translations[state.language].completing}...`;
+
+                    await output.finalize();
+
+                    // Get buffer and create blob
+                    const buffer = output.target.buffer;
+                    const blob = new Blob([buffer], { type: mimeType });
+
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${FILENAME}${ext}`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                    a.remove();
+
+                    cleanupAfterExport();
+                    return;
+                }
+
+                const timestamp = (frame / FRAME_RATE) * 1000;
+                const timeInSeconds = timestamp / 1000;
+
+                updateMovement(timestamp);
+                updatePaperFoldOverlay(timestamp);
+                await draw(timestamp);
+
+                // Add frame to mediabunny
+                // timestamp for add() is in seconds
+                await videoSource.add(timeInSeconds, FRAME_DURATION);
+
+                const percentage = Math.round((frame / TOTAL_FRAMES) * 100);
+                progressBarFill.style.width = `${percentage}%`;
+                progressBarFill.textContent = `${percentage}%`;
+
+                requestAnimationFrame(() => processFrame(frame + 1));
+            } catch (error) {
+                console.error("Frame processing failed:", error);
+                showTopNotification("exportError");
+                cleanupAfterExport();
+            }
+        }
+
+        processFrame(0);
+
+    } catch (error) {
+        console.error("Export failed:", error);
+        showTopNotification("exportError");
+        cleanupAfterExport();
+    }
 }
 
 window.startVideoExport = startExport;

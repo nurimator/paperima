@@ -1278,22 +1278,13 @@
                     <div class="flex items-center gap-2 mb-2">
                         <label class="block text-sm font-medium text-[var(--text-muted)]"
                             data-translate-key="exportFormat"></label>
-                        <div class="relative info-tooltip-trigger">
-                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"
-                                class="text-[var(--text-muted)] cursor-pointer" width="16" height="16">
-                                <path
-                                    d="M12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22ZM12 20C16.4183 20 20 16.4183 20 12C20 7.58172 16.4183 4 12 4C7.58172 4 4 7.58172 4 12C4 16.4183 7.58172 20 12 20ZM11 7H13V9H11V7ZM11 11H13V17H11V11Z">
-                                </path>
-                            </svg>
-                            <div
-                                class="info-tooltip absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-max max-w-xs bg-slate-900/95 p-3 text-xs text-slate-200 border border-[var(--border-color)] shadow-lg z-10 pointer-events-none">
-                                <p data-translate-key="exportFormatInfoTooltip"></p>
-                            </div>
-                        </div>
                     </div>
                     <select id="export-format-select"
                         class="w-full text-sm bg-slate-700 border border-[var(--border-color)] focus:ring-[var(--accent-color)] focus:border-[var(--accent-color)] text-slate-100"
                         style="height: 46px; padding: 0.75rem 0.5rem; line-height: 1.25;">
+                        <option value="mp4" data-translate-key="videoMp4" selected>Video (.mp4)</option>
+                        <option value="mov" data-translate-key="videoMov">Video (.mov)</option>
+                        <option value="mkv" data-translate-key="videoMkv">Video (.mkv)</option>
                         <option value="webm" data-translate-key="videoWebm">Video (.webm)</option>
                         <option value="png" data-translate-key="imagePng">Image (.png)</option>
                         <option value="jpg" data-translate-key="imageJpg">Image (.jpg)</option>
