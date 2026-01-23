@@ -11,6 +11,15 @@
 It helps creators add realistic textures such as folds, torn edges, wiggle effects, and open/close paper animations, then export the result as a video (with optional greenscreen).
 
 
+
+## 🚀 What's New in v2.0
+
+**Paperima v2.0.0 is here!** We've made major under-the-hood improvements:
+
+- **Powered by Vite**: We have migrated to **Vite** for a faster, more modern development experience.
+- **More Export Options**: Thanks to **Mediabunny**, you can now export your animations in **MP4, MOV, and MKV** (in addition to WebM).
+
+
 ## Preview
 
 <p align="center">
@@ -48,20 +57,35 @@ It helps creators add realistic textures such as folds, torn edges, wiggle effec
   Paperima is fully open source. You can explore the code, learn from it, and contribute improvements.  
 
 
-## Built With
-
-- [TailwindCSS](https://tailwindcss.com/) – for UI styling  
-- [Remixicon](https://remixicon.com/) – for icons  
-- [CCapture](https://github.com/spite/ccapture.js/) – for video export  
-
-
 ## Our next Plans
-- [ ] Clean up and organize messy **CSS code**  
-- [ ] Add more export formats besides **WebM**  
+- [x] ~~Clean up and organize messy **CSS code**~~  
+- [x] ~~Add more export formats besides **WebM**~~  
+  > _Powered by **[Mediabunny](https://mediabunny.dev/)** for **MP4, MOV, and MKV** exports._
 - [ ] Add options to **crop** or **remove background** before applying paper animations  
 - [ ] Improve **Firefox browser compatibility**  
 
 
+## How to Build
+
+To run this project locally, you will need **Node.js** installed on your machine.
+
+1. **Install Dependencies**  
+   Run the following command to install the required packages:
+   ```bash
+   npm install
+   ```
+
+2. **Run Development Server**  
+   Start the development server with Vite:
+   ```bash
+   npm run dev
+   ```
+
+3. **Build for Production**  
+   To build the app for production:
+   ```bash
+   npm run build
+   ```
 ## Contributing
 Contributions are welcome!  
 
@@ -78,3 +102,5 @@ You can also:
 ## 📄 License
 This project is licensed under the **GNU Affero General Public License v3.0 (AGPLv3)**.  
 See the [LICENSE](./LICENSE) file for details.  
+
+
