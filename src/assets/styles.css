@@ -53,7 +53,6 @@ body {
     background: var(--border-color-light);
 }
 
-/* This line of code cause problem on firefox browser */
 .slider {
     -webkit-appearance: none;
     appearance: none;
@@ -62,7 +61,6 @@ body {
     background: var(--border-color);
     outline: none;
     transition: background 0.3s;
-    pointer-events: none;
 }
 
 .slider::-webkit-slider-thumb {
@@ -75,7 +73,6 @@ body {
     border: 3px solid var(--accent-color);
     box-shadow: 0 0 8px rgba(59, 130, 246, 0.5);
     border-radius: 0;
-    pointer-events: auto;
 }
 
 .slider::-moz-range-thumb {
@@ -85,6 +82,83 @@ body {
     cursor: pointer;
     border: 3px solid var(--accent-color);
     border-radius: 0;
+}
+
+/* Custom-drawn slider skin */
+.custom-slider {
+    position: relative;
+    height: 6px;
+    flex: 1;
+    background: transparent;
+    display: flex;
+    align-items: center;
+    user-select: none;
+}
+
+.timeline-wrapper > .custom-slider {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 1;
+    background: transparent;
+}
+
+.custom-slider__track,
+.custom-slider__fill {
+    position: absolute;
+    top: 50%;
+    height: 6px;
+    transform: translateY(-50%);
+    border-radius: 0;
+    pointer-events: none;
+}
+
+.custom-slider__track {
+    left: 0;
+    width: 100%;
+    background: var(--border-color);
+}
+
+.custom-slider__fill {
+    left: 0;
+    width: var(--custom-range-pct, 0%);
+    background: var(--accent-color);
+}
+
+.custom-slider__thumb {
+    position: absolute;
+    top: 50%;
+    left: var(--custom-range-pct, 0%);
+    width: 20px;
+    height: 20px;
+    transform: translate(-50%, -50%);
+    background: var(--text-primary);
+    border: 3px solid var(--accent-color);
+    box-shadow: 0 0 8px rgba(59, 130, 246, 0.5);
+    border-radius: 0;
+    pointer-events: auto;
+    cursor: pointer;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    z-index: 2;
+}
+
+.custom-slider-input {
+    opacity: 0;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    margin: 0;
+    padding: 0;
+    z-index: -1;
+}
+
+.custom-slider:focus-within {
+    outline: 2px solid var(--accent-color);
+    outline-offset: 2px;
 }
 
 .is-disabled,

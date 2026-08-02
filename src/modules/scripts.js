@@ -1193,9 +1193,158 @@ Object       : ${objFileName}
         }
     }
 
+    // Custom-drawn slider skin logic to prevent accidental slider changes on scroll across browsers
+    const skinnedSliders = new Set();
+    let isSliderSyncLoopStarted = false;
+
+    function skinSlider(sliderEl) {
+        if (!sliderEl || sliderEl.__sliderSkin) return sliderEl.__sliderSkin;
+
+        const wrapper = document.createElement('div');
+        wrapper.className = 'custom-slider';
+
+        const track = document.createElement('div');
+        track.className = 'custom-slider__track';
+
+        const fill = document.createElement('div');
+        fill.className = 'custom-slider__fill';
+
+        const thumb = document.createElement('div');
+        thumb.className = 'custom-slider__thumb';
+
+        const parent = sliderEl.parentNode;
+        if (parent) {
+            parent.insertBefore(wrapper, sliderEl);
+            wrapper.appendChild(track);
+            wrapper.appendChild(fill);
+            wrapper.appendChild(thumb);
+            wrapper.appendChild(sliderEl);
+        }
+
+        sliderEl.classList.add('custom-slider-input');
+
+        const paint = () => {
+            const min = parseFloat(sliderEl.min) || 0;
+            const max = parseFloat(sliderEl.max) || 100;
+            const val = parseFloat(sliderEl.value) || 0;
+            const pct = max === min ? 0 : Math.max(0, Math.min(100, ((val - min) / (max - min)) * 100));
+            wrapper.style.setProperty('--custom-range-pct', `${pct}%`);
+        };
+
+        const skin = {
+            sliderEl,
+            wrapper,
+            track,
+            fill,
+            thumb,
+            paint,
+            lastVal: sliderEl.value,
+            lastMin: sliderEl.min,
+            lastMax: sliderEl.max
+        };
+
+        sliderEl.__sliderSkin = skin;
+        skinnedSliders.add(skin);
+        paint();
+
+        sliderEl.addEventListener('input', paint);
+        sliderEl.addEventListener('change', paint);
+
+        thumb.addEventListener('pointerdown', (e) => {
+            if (sliderEl.__isContinuous) return;
+            if (e.button !== 0) return;
+            e.preventDefault();
+            thumb.setPointerCapture(e.pointerId);
+            document.body.classList.add('grabbing');
+            document.body.style.cursor = 'ew-resize';
+
+            const updateFromPointer = (moveEv) => {
+                const rect = wrapper.getBoundingClientRect();
+                if (rect.width <= 0) return;
+                const offsetX = moveEv.clientX - rect.left;
+                let pct = offsetX / rect.width;
+                pct = Math.max(0, Math.min(1, pct));
+
+                const min = parseFloat(sliderEl.min) || 0;
+                const max = parseFloat(sliderEl.max) || 100;
+                const step = parseFloat(sliderEl.step) || 1;
+
+                let rawVal = min + pct * (max - min);
+                let steps = Math.round((rawVal - min) / step);
+                let clampedVal = min + steps * step;
+
+                const decimalPlaces = (String(step).split('.')[1] || '').length;
+                clampedVal = parseFloat(clampedVal.toFixed(decimalPlaces));
+                clampedVal = Math.max(min, Math.min(max, clampedVal));
+
+                if (parseFloat(sliderEl.value) !== clampedVal) {
+                    sliderEl.value = clampedVal;
+                    sliderEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    paint();
+                }
+            };
+
+            updateFromPointer(e);
+
+            const onPointerMove = (moveEv) => {
+                updateFromPointer(moveEv);
+            };
+
+            const onPointerUp = (upEv) => {
+                try {
+                    thumb.releasePointerCapture(upEv.pointerId);
+                } catch (err) {}
+                document.body.classList.remove('grabbing');
+                document.body.style.cursor = '';
+                thumb.removeEventListener('pointermove', onPointerMove);
+                thumb.removeEventListener('pointerup', onPointerUp);
+                thumb.removeEventListener('pointercancel', onPointerUp);
+            };
+
+            thumb.addEventListener('pointermove', onPointerMove);
+            thumb.addEventListener('pointerup', onPointerUp);
+            thumb.addEventListener('pointercancel', onPointerUp);
+        });
+
+        if (!isSliderSyncLoopStarted) {
+            isSliderSyncLoopStarted = true;
+            startSliderSyncLoop();
+        }
+
+        return skin;
+    }
+
+    function startSliderSyncLoop() {
+        function tick() {
+            for (const skin of skinnedSliders) {
+                const el = skin.sliderEl;
+                if (!el || !el.isConnected) {
+                    skinnedSliders.delete(skin);
+                    continue;
+                }
+                const val = el.value;
+                const min = el.min;
+                const max = el.max;
+                if (skin.lastVal !== val || skin.lastMin !== min || skin.lastMax !== max) {
+                    skin.lastVal = val;
+                    skin.lastMin = min;
+                    skin.lastMax = max;
+                    skin.paint();
+                }
+            }
+            requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+    }
+
     // Initializes rotation slider with "wrapping" thumb and fixed range
     function initContinuousSlider(sliderEl, inputEl, labelEl, getValue, stateUpdater) {
         if (!sliderEl || !inputEl || !labelEl) return;
+
+        if (!sliderEl.__sliderSkin) {
+            skinSlider(sliderEl);
+        }
+        sliderEl.__isContinuous = true;
 
         sliderEl.min = -180;
         sliderEl.max = 180;
@@ -1221,7 +1370,9 @@ Object       : ${objFileName}
             startX = clientX;
             startValue = getValue();
             document.body.style.cursor = 'ew-resize';
-            sliderEl.classList.add('grabbing');
+            const hitEl = sliderEl.__sliderSkin?.thumb || sliderEl;
+            hitEl.classList.add('grabbing');
+            document.body.classList.add('grabbing');
             document.addEventListener('mousemove', handleMouseMove);
             document.addEventListener('mouseup', handleDragEnd);
             document.addEventListener('touchmove', handleTouchMove, { passive: false });
@@ -1238,7 +1389,9 @@ Object       : ${objFileName}
         const handleDragEnd = () => {
             isDragging = false;
             document.body.style.cursor = 'default';
-            sliderEl.classList.remove('grabbing');
+            const hitEl = sliderEl.__sliderSkin?.thumb || sliderEl;
+            hitEl.classList.remove('grabbing');
+            document.body.classList.remove('grabbing');
             document.removeEventListener('mousemove', handleMouseMove);
             document.removeEventListener('mouseup', handleDragEnd);
             document.removeEventListener('touchmove', handleTouchMove);
@@ -1252,8 +1405,9 @@ Object       : ${objFileName}
 
         const updateFromInput = () => syncUI(parseFloat(inputEl.value) || 0);
 
-        sliderEl.addEventListener('mousedown', handleMouseDown);
-        sliderEl.addEventListener('touchstart', handleTouchStart, { passive: false });
+        const hitEl = sliderEl.__sliderSkin?.thumb || sliderEl;
+        hitEl.addEventListener('mousedown', handleMouseDown);
+        hitEl.addEventListener('touchstart', handleTouchStart, { passive: false });
         inputEl.addEventListener('change', updateFromInput);
         inputEl.addEventListener('wheel', (e) => {
             e.preventDefault();
@@ -1662,6 +1816,11 @@ Object       : ${objFileName}
                 renderKeyframeProperties();
                 requestRedraw();
             }
+        });
+
+        ['kf-scale', 'kf-offset-x', 'kf-offset-y', 'kf-rotation'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) skinSlider(el);
         });
 
         syncSliderAndInput('kf-scale', 'kf-scale-input', val => keyframe.scale = val);
@@ -3295,6 +3454,7 @@ Object       : ${objFileName}
         setTimeout(autoAdjustMobileLayout, 500);
         desktopPanelResizer();
         applyAccentColor(state.accentColor);
+        document.querySelectorAll('input[type="range"].slider, input[type="range"]').forEach(skinSlider);
         updateUIFromState();
     }
     init();
