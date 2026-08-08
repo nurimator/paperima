@@ -1,7 +1,8 @@
 import { state } from './state.js';
 import {
     requestRedraw, generateTornEdgeCache, setIsAdjustingTornEdge,
-    setIsLiveTornEdgePreview, setOriginalOverlaySpeed
+    setIsLiveTornEdgePreview, setOriginalOverlaySpeed,
+    originalOverlaySpeed, isAdjustingTornEdge
 } from './renderer.js';
 import { syncSliderAndInput, syncInputOnly, initContinuousSlider } from './ui-controls.js';
 import { updateUIFromState } from './ui-sync.js';
@@ -45,6 +46,7 @@ export function initObjectEventListeners() {
         let finalDebounceTimeout;
 
         const startAdjusting = () => {
+            if (isAdjustingTornEdge) return;
             if (!state.object.image.element) return;
             setOriginalOverlaySpeed(getActiveObject().paperFoldOverlay.speed);
             getActiveObject().paperFoldOverlay.speed = 0;
@@ -53,9 +55,10 @@ export function initObjectEventListeners() {
         };
 
         const stopAdjustingAndFinalize = () => {
+            if (!isAdjustingTornEdge) return;
             setIsAdjustingTornEdge(false);
             setIsLiveTornEdgePreview(false);
-            getActiveObject().paperFoldOverlay.speed = 4;
+            getActiveObject().paperFoldOverlay.speed = originalOverlaySpeed;
             requestRedraw();
         };
 

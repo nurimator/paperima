@@ -2,7 +2,7 @@ import { DEFAULT_OBJECT_STATE } from './constants.js';
 import { translations, updateUIText } from './translations.js';
 import { state, keyframeClipboard, setKeyframeClipboard, animationStartTime } from './state.js';
 import { requestRedraw } from './renderer.js';
-import { getVisualStateAtTime } from './animation.js';
+import { getVisualStateAtTime } from './transforms.js';
 import { skinSlider, syncSliderAndInput, initContinuousSlider } from './ui-controls.js';
 
 export let isScrubbing = false;

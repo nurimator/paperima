@@ -54,7 +54,6 @@ export function setNeedsRedraw(val) { needsRedraw = val; }
 export function requestRedraw() { needsRedraw = true; }
 
 export let isExporting = false;
-export function setIsExporting(val) { isExporting = val; }
 
 export function initRendererElements() {
     canvas = document.getElementById('main-canvas');

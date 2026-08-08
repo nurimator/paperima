@@ -7,7 +7,8 @@ import {
     generateTornEdgeCache, resizeAndRedrawAll, drawFinalObject,
     isCacheGenerationNeeded, needsRedraw, layerImages, maskImages
 } from './renderer.js';
-import { updateMovement, updatePaperFoldOverlay, animationFrameId, animationLoop, getAdvancedTransform, getVisualStateAtTime } from './animation.js';
+import { updateMovement, updatePaperFoldOverlay, animationFrameId, animationLoop } from './animation.js';
+import { getAdvancedTransform, getVisualStateAtTime } from './transforms.js';
 import { showTopNotification } from './ui-controls.js';
 
 export function updateExportFormatUI(format) {
@@ -78,12 +79,15 @@ export async function startExport() {
         }
     }
 
+    const drawWithHelpers = (elapsedTime) =>
+        draw(elapsedTime, { getVisualStateAtTime, getAdvancedTransform });
+
     await window.startVideoExport(
         state,
         translations,
         canvas,
         ctx,
-        draw,
+        drawWithHelpers,
         updateMovement,
         updatePaperFoldOverlay,
         animationFrameId,

@@ -1,4 +1,4 @@
-import { translations, updateUIText } from './translations.js';
+import { translations } from './translations.js';
 import { state, userDesktopPanelWidth, setUserDesktopPanelWidth, savePreferences } from './state.js';
 import { updateCanvasDisplaySize, resizeAndRedrawAll, requestRedraw } from './renderer.js';
 
