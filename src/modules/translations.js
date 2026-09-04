@@ -1,3 +1,5 @@
+const APP_VERSION = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
+
 export const translations = {
     'en': {
         settings: 'Settings', export: 'Export', canvas: 'Canvas', previewAspectRatio: 'Aspect Ratio',
@@ -19,7 +21,7 @@ export const translations = {
         positionSpeedX: 'Position Speed X', positionSpeedY: 'Position Speed Y', positionStrengthX: 'Position Strength X',
         positionStrengthY: 'Position Strength Y', colorCorrection: 'Color Correction', resetColorCorrectionTitle: 'Reset Color Correction',
         language: 'Language', displayMode: 'Display Mode', auto: 'Auto', mobile: 'Mobile (Force)', desktop: 'Desktop (Force)',
-        uiSize: 'UI Size', compact: 'Compact', normal: 'Normal', spacious: 'Spacious', appInfo: 'Paperima v2.0.0',
+        uiSize: 'UI Size', compact: 'Compact', normal: 'Normal', spacious: 'Spacious', appInfo: `Paperima v${APP_VERSION}`,
         resetAll: 'Reset All', exportSettings: 'Export Settings', exportFormat: 'Export Format',
         videoWebm: 'Video (.webm)', imagePng: 'Image (.png)', imageJpg: 'Image (.jpg)',
         fps: 'FPS', duration: 'Duration (seconds)', transparentBackground: 'Transparent Background',
@@ -98,7 +100,7 @@ export const translations = {
         positionSpeedX: 'Kecepatan Posisi X', positionSpeedY: 'Kecepatan Posisi Y', positionStrengthX: 'Kekuatan Posisi X',
         positionStrengthY: 'Kekuatan Posisi Y', colorCorrection: 'Koreksi Warna', resetColorCorrectionTitle: 'Reset Koreksi Warna',
         language: 'Bahasa', displayMode: 'Mode Tampilan', auto: 'Otomatis', mobile: 'Seluler (Paksa)', desktop: 'Desktop (Paksa)',
-        uiSize: 'Ukuran UI', compact: 'Sempit', normal: 'Normal', spacious: 'Lebar', appInfo: 'Paperima v2.0.0',
+        uiSize: 'Ukuran UI', compact: 'Sempit', normal: 'Normal', spacious: 'Lebar', appInfo: `Paperima v${APP_VERSION}`,
         resetAll: 'Reset Semua', exportSettings: 'Pengaturan Ekspor', exportFormat: 'Format Ekspor',
         videoWebm: 'Video (.webm)', imagePng: 'Gambar (.png)', imageJpg: 'Gambar (.jpg)',
         fps: 'FPS', duration: 'Durasi (detik)', transparentBackground: 'Latar Belakang Transparan',
