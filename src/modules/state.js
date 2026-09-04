@@ -101,6 +101,12 @@ export function resetMainSettings(deleteImages = false, callbacks = {}) {
     const currentBgFile = state.background.file;
     const currentObjectImg = state.object.image.element;
     const currentObjectFile = state.object.image.file;
+    const currentOriginalElement = state.object.image.originalElement;
+    const currentUneditedElement = state.object.image.uneditedElement;
+    const currentCropFrac = state.object.image.cropFrac ? { ...state.object.image.cropFrac } : null;
+    const currentIsSVG = state.object.image.isSVG;
+    const currentOriginalSVGSrc = state.object.image.originalSVGSrc;
+    const wasEraserDirty = state.object.eraser.dirty;
 
     const newDefaults = JSON.parse(JSON.stringify(DEFAULT_STATE));
     Object.assign(state, newDefaults);
@@ -114,7 +120,15 @@ export function resetMainSettings(deleteImages = false, callbacks = {}) {
         state.background.file = currentBgFile;
         state.object.image.element = currentObjectImg;
         state.object.image.file = currentObjectFile;
+        state.object.image.originalElement = currentOriginalElement;
+        state.object.image.uneditedElement = currentUneditedElement;
+        state.object.image.cropFrac = currentCropFrac;
+        state.object.image.isSVG = currentIsSVG;
+        state.object.image.originalSVGSrc = currentOriginalSVGSrc;
+        state.object.eraser.dirty = wasEraserDirty;
     }
+
+    if (callbacks.disableEraser) callbacks.disableEraser();
 
     if (callbacks.updateUIFromState) callbacks.updateUIFromState();
     if (callbacks.resizeAndRedrawAll) callbacks.resizeAndRedrawAll();

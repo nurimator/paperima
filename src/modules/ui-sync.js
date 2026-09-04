@@ -5,6 +5,7 @@ import { originalOverlayImages, requestRedraw } from './renderer.js';
 import { renderKeyframeList } from './keyframes.js';
 import { syncBackgroundTransformModeUI, syncDisplayModeUI, syncUISizeUI, showTab } from './layout.js';
 import { updateExportFormatUI } from './exportBridge.js';
+import { syncEraserUI } from './eraser.js';
 
 export function updatePlayPauseButton() {
     const isPlaying = state.object.animation.isPlaying;
@@ -69,6 +70,8 @@ export function updateUIFromState() {
         if (dropZoneFilenameContainer) dropZoneFilenameContainer.classList.add('hidden');
         if (deleteImageBtn) deleteImageBtn.classList.add('hidden');
     }
+
+    syncEraserUI();
 
     const backgroundDropZonePrompt = document.getElementById('background-drop-zone-prompt');
     const backgroundDropZoneFilename = document.getElementById('background-drop-zone-filename');

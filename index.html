@@ -480,6 +480,9 @@
                             </svg>
                             <p class="text-sm font-semibold text-slate-300 break-all"></p>
                         </div>
+                        <button id="eraser-mode-btn" class="drop-zone-action-btn hidden" data-translate-key-title="eraserTitle">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M20 3C20.5523 3 21 3.44772 21 4V5.757L19 7.757V5H5V13.1L9 9.1005L13.328 13.429L11.9132 14.8422L9 11.9289L5 15.928V19H15.533L16.2414 19.0012L17.57 17.671L18.8995 19H19V16.242L21 14.242V20C21 20.5523 20.5523 21 20 21H4C3.45 21 3 20.55 3 20V4C3 3.44772 3.44772 3 4 3H20ZM21.7782 7.80761L23.1924 9.22183L15.4142 17L13.9979 16.9979L14 15.5858L21.7782 7.80761ZM15.5 7C16.3284 7 17 7.67157 17 8.5C17 9.32843 16.3284 10 15.5 10C14.6716 10 14 9.32843 14 8.5C14 7.67157 14.6716 7 15.5 7Z"></path></svg>
+                        </button>
                         <button id="delete-image-btn" class="drop-zone-delete-btn hidden">
                             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
                                 <path
@@ -556,6 +559,65 @@
                                         <input type="range" id="image-rotation" min="-180" max="180" value="0" step="1"
                                             class="w-full slider">
                                         <input type="number" id="image-rotation-input" value="0" step="1"
+                                            class="number-input-uniform bg-slate-900 border border-[var(--border-color)] py-1 px-2 text-sm">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Eraser Accordion -->
+                        <div id="eraser-controls" class="accordion-section border border-[var(--border-color)] hidden">
+                            <div
+                                class="accordion-header w-full flex items-center justify-between p-4 md:p-4 transition-colors duration-200 cursor-pointer">
+                                <div class="flex items-center gap-3 md:gap-3">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"
+                                        fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                                        stroke-linejoin="round"
+                                        class="accordion-chevron transition-transform duration-300 text-[var(--text-muted)]">
+                                        <path d="m6 9 6 6 6-6" />
+                                    </svg>
+                                    <h2 class="text-base font-semibold text-slate-300" data-translate-key="eraser">
+                                    </h2>
+                                </div>
+                                <button id="eraser-reset-btn" class="eraser-reset-btn" data-translate-key-title="resetEraserTitle">
+                                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"
+                                        width="16" height="16">
+                                        <path
+                                            d="M22 12C22 17.5228 17.5229 22 12 22C6.4772 22 2 17.5228 2 12C2 6.47715 6.4772 2 12 2V4C7.5817 4 4 7.58172 4 12C4 16.4183 7.5817 20 12 20C16.4183 20 20 16.4183 20 12C20 9.25022 18.6127 6.82447 16.4998 5.38451L16.5 8H14.5V2L20.5 2V4L18.0008 3.99989C20.4293 5.82434 22 8.72873 22 12Z">
+                                        </path>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div
+                                class="accordion-body space-y-4 md:space-y-4 p-4 md:p-4 border-t border-[var(--border-color)]">
+                                <button id="open-editor-btn"
+                                    class="w-full py-2 px-3 text-sm font-semibold bg-[var(--accent-color)] text-white hover:bg-[var(--accent-color-hover)] transition-colors"
+                                    data-translate-key="openEditor">Edit Image</button>
+                                <div>
+                                    <label class="text-sm font-medium text-[var(--text-muted)] mb-2 block"
+                                        data-translate-key="eraserMode"></label>
+                                    <div id="eraser-mode-btns" class="flex gap-2">
+                                        <button data-mode="brush" class="active flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 text-sm border border-[var(--border-color)] bg-slate-800 text-slate-300 transition-colors"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M8.58564 8.85449L3.63589 13.8042L8.83021 18.9985L9.99985 18.9978V18.9966H11.1714L14.9496 15.2184L8.58564 8.85449ZM9.99985 7.44027L16.3638 13.8042L19.1922 10.9758L12.8283 4.61185L9.99985 7.44027ZM13.9999 18.9966H20.9999V20.9966H11.9999L8.00229 20.9991L1.51457 14.5113C1.12405 14.1208 1.12405 13.4877 1.51457 13.0971L12.1212 2.49053C12.5117 2.1 13.1449 2.1 13.5354 2.49053L21.3136 10.2687C21.7041 10.6592 21.7041 11.2924 21.3136 11.6829L13.9999 18.9966Z"></path></svg><span data-translate-key="brushMode">Brush</span></button>
+                                        <button data-mode="color" class="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 text-sm border border-[var(--border-color)] bg-slate-800 text-slate-300 transition-colors"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M18.1537 19.5646C14.6255 22.8742 9.08161 22.8062 5.6362 19.3608C2.19078 15.9154 2.12284 10.3715 5.43239 6.8433L1.39355 2.80445L2.80777 1.39024L22.6068 21.1892L21.1925 22.6034L18.1537 19.5646ZM6.84756 8.25846C4.3185 11.0046 4.38612 15.2823 7.05041 17.9466C9.7147 20.6109 13.9924 20.6785 16.7385 18.1494L6.84756 8.25846ZM20.4144 16.1969L18.8156 14.598C19.3488 12.3187 18.7269 9.82407 16.9499 8.0471L12.0002 3.09735L9.65751 5.43999L8.2433 4.02578L12.0002 0.268921L18.3641 6.63288C20.9499 9.21864 21.6333 12.9863 20.4144 16.1969Z"></path></svg><span data-translate-key="colorMode">Erase by Color</span></button>
+                                        <button data-mode="crop" class="flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 text-sm border border-[var(--border-color)] bg-slate-800 text-slate-300 transition-colors"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M15 17V19H6C5.44772 19 5 18.5523 5 18V7H2V5H5V2H7V17H15ZM17 22V7H9V5H18C18.5523 5 19 5.44772 19 6V17H22V19H19V22H17Z"></path></svg><span data-translate-key="cropMode">Crop</span></button>
+                                    </div>
+                                </div>
+                                <div id="eraser-brush-size-control">
+                                    <label class="text-sm font-medium text-[var(--text-muted)] mb-2 block"
+                                        data-translate-key="brushSize"></label>
+                                    <div class="flex items-center gap-3 md:gap-3"><input type="range"
+                                            id="eraser-brush-size" min="5" max="100" value="20"
+                                            class="w-full slider"><input type="number" id="eraser-brush-size-input"
+                                            min="5" max="100" value="20"
+                                            class="number-input-uniform bg-slate-900 border border-[var(--border-color)] py-1 px-2 text-sm">
+                                    </div>
+                                </div>
+                                <div id="eraser-tolerance-control" class="hidden">
+                                    <label class="text-sm font-medium text-[var(--text-muted)] mb-2 block"
+                                        data-translate-key="colorTolerance"></label>
+                                    <div class="flex items-center gap-3 md:gap-3"><input type="range"
+                                            id="eraser-tolerance" min="0" max="255" value="32"
+                                            class="w-full slider"><input type="number" id="eraser-tolerance-input"
+                                            min="0" max="255" value="32"
                                             class="number-input-uniform bg-slate-900 border border-[var(--border-color)] py-1 px-2 text-sm">
                                     </div>
                                 </div>
@@ -1267,6 +1329,57 @@
     <div id="top-notification-popup" class="hidden">
         <p id="top-notification-message"></p>
         <button class="close-btn">&times;</button>
+    </div>
+
+    <!-- Image edit mode (fullscreen, static canvas) -->
+    <div id="edit-mode-overlay" class="hidden popup-overlay flex-col items-center justify-center p-4">
+        <div class="edit-mode-panel w-full max-w-4xl flex flex-col border border-[var(--border-color)] bg-slate-900 shadow-xl">
+            <div class="flex items-center justify-between gap-3 p-4 border-b border-[var(--border-color)]">
+                <h3 class="text-base font-bold text-slate-100" data-translate-key="editImageTitle">Edit Image</h3>
+                <button id="edit-reset-btn" class="eraser-reset-btn" data-translate-key-title="resetEraserTitle">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"
+                        width="16" height="16">
+                        <path
+                            d="M22 12C22 17.5228 17.5229 22 12 22C6.4772 22 2 17.5228 2 12C2 6.47715 6.4772 2 12 2V4C7.5817 4 4 7.58172 4 12C4 16.4183 7.5817 20 12 20C16.4183 20 20 16.4183 20 12C20 9.25022 18.6127 6.82447 16.4998 5.38451L16.5 8H14.5V2L20.5 2V4L18.0008 3.99989C20.4293 5.82434 22 8.72873 22 12Z">
+                        </path>
+                    </svg>
+                </button>
+            </div>
+            <div class="edit-mode-toolbar flex flex-wrap items-center gap-3 p-4 border-b border-[var(--border-color)]">
+                <div id="edit-mode-btns" class="flex gap-2">
+                    <button data-mode="brush" class="active flex items-center gap-1.5 px-3 py-1.5 text-sm border border-[var(--border-color)] bg-slate-800 text-slate-300 transition-colors"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M8.58564 8.85449L3.63589 13.8042L8.83021 18.9985L9.99985 18.9978V18.9966H11.1714L14.9496 15.2184L8.58564 8.85449ZM9.99985 7.44027L16.3638 13.8042L19.1922 10.9758L12.8283 4.61185L9.99985 7.44027ZM13.9999 18.9966H20.9999V20.9966H11.9999L8.00229 20.9991L1.51457 14.5113C1.12405 14.1208 1.12405 13.4877 1.51457 13.0971L12.1212 2.49053C12.5117 2.1 13.1449 2.1 13.5354 2.49053L21.3136 10.2687C21.7041 10.6592 21.7041 11.2924 21.3136 11.6829L13.9999 18.9966Z"></path></svg><span data-translate-key="brushMode">Brush</span></button>
+                    <button data-mode="color" class="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-[var(--border-color)] bg-slate-800 text-slate-300 transition-colors"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M18.1537 19.5646C14.6255 22.8742 9.08161 22.8062 5.6362 19.3608C2.19078 15.9154 2.12284 10.3715 5.43239 6.8433L1.39355 2.80445L2.80777 1.39024L22.6068 21.1892L21.1925 22.6034L18.1537 19.5646ZM6.84756 8.25846C4.3185 11.0046 4.38612 15.2823 7.05041 17.9466C9.7147 20.6109 13.9924 20.6785 16.7385 18.1494L6.84756 8.25846ZM20.4144 16.1969L18.8156 14.598C19.3488 12.3187 18.7269 9.82407 16.9499 8.0471L12.0002 3.09735L9.65751 5.43999L8.2433 4.02578L12.0002 0.268921L18.3641 6.63288C20.9499 9.21864 21.6333 12.9863 20.4144 16.1969Z"></path></svg><span data-translate-key="colorMode">Erase by Color</span></button>
+                    <button data-mode="crop" class="flex items-center gap-1.5 px-3 py-1.5 text-sm border border-[var(--border-color)] bg-slate-800 text-slate-300 transition-colors"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" width="14" height="14" aria-hidden="true"><path d="M15 17V19H6C5.44772 19 5 18.5523 5 18V7H2V5H5V2H7V17H15ZM17 22V7H9V5H18C18.5523 5 19 5.44772 19 6V17H22V19H19V22H17Z"></path></svg><span data-translate-key="cropMode">Crop</span></button>
+                </div>
+                <div id="edit-brush-control" class="flex items-center gap-2 flex-1 min-w-[180px]">
+                    <label class="text-sm text-[var(--text-muted)] whitespace-nowrap" data-translate-key="brushSize"></label>
+                    <input type="range" id="edit-brush-size" min="5" max="100" value="20" class="w-full slider">
+                    <input type="number" id="edit-brush-size-input" min="5" max="100" value="20"
+                        class="number-input-uniform bg-slate-900 border border-[var(--border-color)] py-1 px-2 text-sm">
+                </div>
+                <div id="edit-tolerance-control" class="hidden items-center gap-2 flex-1 min-w-[180px]">
+                    <label class="text-sm text-[var(--text-muted)] whitespace-nowrap" data-translate-key="colorTolerance"></label>
+                    <input type="range" id="edit-tolerance" min="0" max="255" value="32" class="w-full slider">
+                    <input type="number" id="edit-tolerance-input" min="0" max="255" value="32"
+                        class="number-input-uniform bg-slate-900 border border-[var(--border-color)] py-1 px-2 text-sm">
+                </div>
+                <button id="edit-crop-apply-btn"
+                    class="hidden px-3 py-1.5 text-sm font-semibold bg-[var(--accent-color)] text-white hover:bg-[var(--accent-color-hover)] transition-colors disabled:opacity-40"
+                    data-translate-key="cropApply">Apply crop</button>
+            </div>
+            <p id="edit-mode-hint" class="px-4 pt-3 text-xs text-[var(--text-muted)]" data-translate-key="editHintBrush"></p>
+            <div id="edit-canvas-wrap" class="edit-canvas-wrap m-4">
+                <canvas id="edit-canvas"></canvas>
+            </div>
+            <div class="flex items-center justify-end gap-2 p-4 border-t border-[var(--border-color)]">
+                <button id="edit-cancel-btn"
+                    class="px-4 py-2 text-sm border border-[var(--border-color)] text-slate-300 hover:bg-slate-800 transition-colors"
+                    data-translate-key="editCancel">Cancel</button>
+                <button id="edit-save-btn"
+                    class="px-4 py-2 text-sm font-semibold bg-[var(--accent-color)] text-white hover:bg-[var(--accent-color-hover)] transition-colors"
+                    data-translate-key="editApply">Apply</button>
+            </div>
+        </div>
     </div>
 
     <!-- Export settings popup -->

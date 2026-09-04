@@ -10,6 +10,7 @@ import {
 } from './layout.js';
 import { startExport, updateExportFormatUI } from './exportBridge.js';
 import { updateUIFromState } from './ui-sync.js';
+import { disableEraser } from './eraser.js';
 
 export function initGlobalEventListeners() {
     const panelHandle = document.getElementById('panel-handle');
@@ -97,7 +98,7 @@ export function initGlobalEventListeners() {
                 { showDeleteImagesCheckbox: true }
             );
             if (confirmed) {
-                resetMainSettings(deleteImages, { updateUIFromState, resizeAndRedrawAll });
+                resetMainSettings(deleteImages, { updateUIFromState, resizeAndRedrawAll, disableEraser });
             }
         });
     });
@@ -194,7 +195,7 @@ export function initGlobalEventListeners() {
 
     document.querySelectorAll('.accordion-header').forEach(header => {
         header.addEventListener('click', (e) => {
-            if (e.target.closest('.switch') || e.target.closest('.reset-section-btn')) return;
+            if (e.target.closest('.switch') || e.target.closest('.reset-section-btn') || e.target.closest('.eraser-reset-btn')) return;
             const section = header.parentElement;
             if (section.classList.contains('controls-disabled-for-bg') && !section.id.includes('color-correction') && !section.id.includes('vignette')) {
                 e.stopPropagation();

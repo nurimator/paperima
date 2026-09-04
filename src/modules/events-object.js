@@ -7,16 +7,26 @@ import {
 import { syncSliderAndInput, syncInputOnly, initContinuousSlider } from './ui-controls.js';
 import { updateUIFromState } from './ui-sync.js';
 import { setupDropZone } from './image-handler.js';
+import { initEraser, disableEraser } from './eraser.js';
+import { initEditMode } from './edit-mode.js';
 
 export function initObjectEventListeners() {
     setupDropZone('drop-zone', 'image-upload', 'foreground');
+    initEraser();
+    initEditMode();
 
     const delImgBtn = document.getElementById('delete-image-btn');
     if (delImgBtn) {
         delImgBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            disableEraser();
             state.object.image.element = null;
+            state.object.image.uneditedElement = null;
+            state.object.image.originalElement = null;
+            state.object.image.originalSVGSrc = null;
+            state.object.image.cropFrac = null;
             state.object.image.file = null;
+            state.object.eraser.dirty = false;
             const imgUpload = document.getElementById('image-upload');
             if (imgUpload) imgUpload.value = '';
             updateUIFromState();

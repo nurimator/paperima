@@ -1,6 +1,8 @@
 import { state, setAnimationStartTime, setPauseStartTime } from './state.js';
 import { setIsCacheGenerationNeeded, requestRedraw } from './renderer.js';
 import { updateUIFromState, updatePlayPauseButton } from './ui-sync.js';
+import { disableEraser } from './eraser.js';
+import { DEFAULT_OBJECT_STATE } from './constants.js';
 
 export function handleImageFile(file, target) {
     if (!file || !file.type.startsWith('image/')) return;
@@ -46,11 +48,18 @@ export function handleImageFile(file, target) {
                 return;
             }
 
+            state.object.eraser = JSON.parse(JSON.stringify(DEFAULT_OBJECT_STATE.eraser));
+            state.object.image.uneditedElement = null;
+            state.object.image.cropFrac = null;
+            disableEraser();
+
             state.object.image.originalElement = highResImg;
             state.object.image.file = file;
             state.object.image.isSVG = isSVG;
             if (isSVG) {
                 state.object.image.originalSVGSrc = event.target.result;
+            } else {
+                state.object.image.originalSVGSrc = null;
             }
 
             const MAX_PREVIEW_SIZE = 800;
@@ -100,6 +109,7 @@ export function handleImageFile(file, target) {
                 const finalPaddedImg = new Image();
                 finalPaddedImg.onload = () => {
                     state.object.image.element = finalPaddedImg;
+                    state.object.image.uneditedElement = finalPaddedImg;
                     setIsCacheGenerationNeeded(true);
                     state.object.animation.isPlaying = true;
                     setAnimationStartTime(performance.now());

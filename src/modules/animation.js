@@ -3,6 +3,7 @@ import { state, animationStartTime, pauseStartTime } from './state.js';
 import { canvas, requestRedraw, needsRedraw, setNeedsRedraw, draw, isLiveTornEdgePreview } from './renderer.js';
 import { isScrubbing, updateTimelineUI } from './keyframes.js';
 import { getVisualStateAtTime, getAdvancedTransform } from './transforms.js';
+import { isEditModeOpen } from './edit-mode.js';
 
 export let animationFrameId = null;
 
@@ -142,6 +143,10 @@ export function fpsLoop(timestamp) {
 
 export function animationLoop() {
     const timestamp = performance.now();
+    if (isEditModeOpen()) {
+        animationFrameId = requestAnimationFrame(animationLoop);
+        return;
+    }
     const animState = state.object.animation;
 
     let currentPlayheadTime;

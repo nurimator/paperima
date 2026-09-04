@@ -335,7 +335,36 @@ async function startExport(
         const highResPaddedImg = new Image();
         highResPaddedImg.src = paddedCanvas.toDataURL();
         await highResPaddedImg.decode();
-        state.object.image.element = highResPaddedImg;
+        let exportBaseImg = highResPaddedImg;
+        const cropFrac = state.object.image.cropFrac;
+        if (cropFrac && cropFrac.fw > 0 && cropFrac.fh > 0) {
+            const bw = highResPaddedImg.width;
+            const bh = highResPaddedImg.height;
+            const cx = Math.max(0, Math.min(bw - 1, Math.round(bw * cropFrac.fx)));
+            const cy = Math.max(0, Math.min(bh - 1, Math.round(bh * cropFrac.fy)));
+            const cw = Math.max(1, Math.min(bw - cx, Math.round(bw * cropFrac.fw)));
+            const ch = Math.max(1, Math.min(bh - cy, Math.round(bh * cropFrac.fh)));
+            if (cw < bw || ch < bh || cx > 0 || cy > 0) {
+                const cropCanvas = document.createElement('canvas');
+                cropCanvas.width = cw;
+                cropCanvas.height = ch;
+                cropCanvas.getContext('2d').drawImage(highResPaddedImg, cx, cy, cw, ch, 0, 0, cw, ch);
+                exportBaseImg = cropCanvas;
+            }
+        }
+        if (state.object.eraser.dirty && previewImageElement && previewImageElement.width > 0) {
+            const maskCanvas = document.createElement('canvas');
+            maskCanvas.width = exportBaseImg.width;
+            maskCanvas.height = exportBaseImg.height;
+            const maskCtx = maskCanvas.getContext('2d');
+            maskCtx.drawImage(exportBaseImg, 0, 0);
+            maskCtx.globalCompositeOperation = 'destination-in';
+            maskCtx.drawImage(previewImageElement, 0, 0, maskCanvas.width, maskCanvas.height);
+            maskCtx.globalCompositeOperation = 'source-over';
+            state.object.image.element = maskCanvas;
+        } else {
+            state.object.image.element = exportBaseImg;
+        }
     }
 
     isCacheGenerationNeeded = true;

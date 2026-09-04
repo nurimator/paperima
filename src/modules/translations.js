@@ -68,7 +68,15 @@ export const translations = {
         dropShadowTooltip: 'We recommend turning off drop shadow when exporting for a greenscreen. <a href="#" target="_blank" class="text-blue-400 hover:underline">Learn more</a>',
         confirmResetPrefsMessage: 'Are you sure you want to reset language, display mode, and UI size to their defaults?',
         infoLink: 'https://dayverse.id/en/docs/?q=paperima',
-        supportLink: 'https://dayverse.id/en/donate/'
+        supportLink: 'https://dayverse.id/en/donate/',
+        eraser: 'Eraser', eraserMode: 'Eraser Mode', brushMode: 'Brush', colorMode: 'Erase by Color',
+        brushSize: 'Brush Size', colorTolerance: 'Color Tolerance', resetEraserTitle: 'Reset Eraser',
+        eraserTitle: 'Toggle eraser', eraseByColorTitle: 'Erase by color',
+        openEditor: 'Edit Image', editImageTitle: 'Edit Image', editApply: 'Apply', editCancel: 'Cancel',
+        editHintBrush: 'Drag on the image to erase. The canvas is paused for precise editing.',
+        editHintColor: 'Click a color on the image to erase it everywhere. The canvas is paused.',
+        cropMode: 'Crop', cropApply: 'Apply crop',
+        editHintCrop: 'Drag to select an area. Drag inside to move, corners or edges to resize. Double-click to crop.'
     },
     'id': {
         settings: 'Pengaturan', export: 'Ekspor', canvas: 'Kanvas', previewAspectRatio: 'Aspek Rasio',
@@ -139,7 +147,15 @@ export const translations = {
         dropShadowTooltip: 'Kami menyarankan dropshadow dimatikan jika ekspor sebagai greenscreen. <a href="#" target="_blank" class="text-blue-400 hover:underline">Pelajari selengkapnya</a>',
         confirmResetPrefsMessage: 'Apakah Anda yakin ingin mereset bahasa, mode tampilan, dan ukuran UI ke nilai default?',
         infoLink: 'https://dayverse.id/id/docs/?q=paperima',
-        supportLink: 'https://dayverse.id/id/donate/'
+        supportLink: 'https://dayverse.id/id/donate/',
+        eraser: 'Penghapus', eraserMode: 'Mode Penghapus', brushMode: 'Kuas', colorMode: 'Hapus Berdasarkan Warna',
+        brushSize: 'Ukuran Kuas', colorTolerance: 'Toleransi Warna', resetEraserTitle: 'Reset Penghapus',
+        eraserTitle: 'Aktifkan penghapus', eraseByColorTitle: 'Hapus berdasarkan warna',
+        openEditor: 'Edit Gambar', editImageTitle: 'Edit Gambar', editApply: 'Terapkan', editCancel: 'Batal',
+        editHintBrush: 'Seret pada gambar untuk menghapus. Kanvas dijeda agar presisi.',
+        editHintColor: 'Klik warna pada gambar untuk menghapusnya di semua area. Kanvas dijeda.',
+        cropMode: 'Pangkas', cropApply: 'Terapkan potongan',
+        editHintCrop: 'Seret untuk memilih area. Seret di dalam untuk memindah, sudut atau sisi untuk mengubah ukuran. Klik dua kali untuk memangkas.'
     }
 };
 
