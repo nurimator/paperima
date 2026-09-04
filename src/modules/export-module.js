@@ -1,4 +1,4 @@
-import { Output, WebMOutputFormat, Mp4OutputFormat, MovOutputFormat, MkvOutputFormat, BufferTarget, CanvasSource, QUALITY_HIGH } from 'mediabunny';
+import { Output, WebMOutputFormat, Mp4OutputFormat, MovOutputFormat, MkvOutputFormat, BufferTarget, CanvasSource, Quality } from 'mediabunny';
 
 // Function to draw only the object without background for transparent PNG export
 async function drawObjectOnly(ctx, canvas, state, elapsedTime = 0, drawFinalObject, getAdvancedTransform, getVisualStateAtTime, layerImages, maskImages, hexToRgba) {
@@ -542,7 +542,7 @@ async function startExport(
     // Initialize Video Source from Canvas
     const videoSource = new CanvasSource(canvas, {
         codec: codec,
-        bitrate: QUALITY_HIGH,
+        quality: new Quality('high'),
         // We let it deduce width/height from canvas
     });
 
