@@ -1,6 +1,6 @@
 import { translations } from './translations.js';
 import { state, userDesktopPanelWidth, setUserDesktopPanelWidth, savePreferences } from './state.js';
-import { updateCanvasDisplaySize, resizeAndRedrawAll, requestRedraw } from './renderer.js';
+import { updateCanvasDisplaySize, resizeAndRedrawAll, requestRedraw, invalidateCanvasPaddingCache } from './renderer.js';
 
 const tabScrollPositions = {};
 
@@ -48,8 +48,10 @@ export function showTab(tabName) {
 
 let smoothResizeRafId = null;
 export function animateCanvasResize(duration = 310) {
+    // track CSS transition per frame, updateCanvasDisplaySize is cached
     if (smoothResizeRafId) {
         cancelAnimationFrame(smoothResizeRafId);
+        smoothResizeRafId = null;
     }
 
     const startTime = performance.now();
@@ -57,12 +59,10 @@ export function animateCanvasResize(duration = 310) {
     function loop(currentTime) {
         const elapsedTime = currentTime - startTime;
 
+        updateCanvasDisplaySize();
         if (elapsedTime < duration) {
-            updateCanvasDisplaySize();
             smoothResizeRafId = requestAnimationFrame(loop);
         } else {
-            updateCanvasDisplaySize();
-            cancelAnimationFrame(smoothResizeRafId);
             smoothResizeRafId = null;
         }
     }
@@ -119,6 +119,7 @@ export function syncDisplayModeUI() {
             body.style.setProperty('--panel-width', `${userDesktopPanelWidth}px`);
         }
     }
+    invalidateCanvasPaddingCache();
     resizeAndRedrawAll();
 }
 
@@ -127,6 +128,7 @@ export function syncUISizeUI() {
     document.querySelectorAll('#ui-size-btns button').forEach(button => {
         button.classList.toggle('active', button.dataset.size === state.uiSize);
     });
+    invalidateCanvasPaddingCache();
 }
 
 export function applyUISize(size) {
@@ -160,12 +162,19 @@ export function autoAdjustMobileLayout() {
     const canvasHeightPercentage = (requiredContainerHeight / totalLayoutHeight) * 100;
     const finalCanvasPercentage = Math.min(canvasHeightPercentage, 50);
 
+    const canvasBasis = `${finalCanvasPercentage}%`;
+    const panelBasis = `${100 - finalCanvasPercentage}%`;
+    // skip flex-basis work when values already correct
+    if (canvasContainer.style.flexBasis === canvasBasis && panelWrapper.style.flexBasis === panelBasis) {
+        return;
+    }
+
     const transitionStyle = 'flex-basis 0.5s ease-in-out';
     canvasContainer.style.transition = transitionStyle;
     panelWrapper.style.transition = transitionStyle;
 
-    canvasContainer.style.flexBasis = `${finalCanvasPercentage}%`;
-    panelWrapper.style.flexBasis = `${100 - finalCanvasPercentage}%`;
+    canvasContainer.style.flexBasis = canvasBasis;
+    panelWrapper.style.flexBasis = panelBasis;
 
     setTimeout(() => {
         canvasContainer.style.transition = '';
@@ -186,6 +195,7 @@ export function desktopPanelResizer() {
         body.style.setProperty('--panel-width', `${userDesktopPanelWidth}px`);
     }
 
+    let pendingPanelResize = false;
     const handleMove = (e) => {
         const currentX = e.touches ? e.touches[0].clientX : e.clientX;
         const viewportWidth = window.innerWidth;
@@ -196,7 +206,14 @@ export function desktopPanelResizer() {
         if (newPanelWidth >= minWidth && newPanelWidth <= maxWidth) {
             setUserDesktopPanelWidth(newPanelWidth);
             body.style.setProperty('--panel-width', `${newPanelWidth}px`);
-            updateCanvasDisplaySize();
+            // coalesce display-size sync to one layout pass per frame
+            if (!pendingPanelResize) {
+                pendingPanelResize = true;
+                requestAnimationFrame(() => {
+                    pendingPanelResize = false;
+                    updateCanvasDisplaySize();
+                });
+            }
             requestRedraw();
         }
     };

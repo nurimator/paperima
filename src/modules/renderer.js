@@ -2,23 +2,23 @@ import { RESOLUTION_MAPS, MASK_IMAGE_URLS } from './constants.js';
 import { hexToRgba } from './utils.js';
 import { state } from './state.js';
 
-// Main canvas and context references
+// main canvas and context references
 export let canvas = null;
 export let ctx = null;
 export let canvasContainer = null;
 
-// SVG Filter elements
+// SVG filter elements
 export let tornDilate = null;
 export let tornTurbulence = null;
 export let tornDisplacement = null;
 export let tornFlood = null;
 
-// Image asset collections
+// image asset collections
 export const maskImages = [];
 export const layerImages = [];
 export const originalOverlayImages = [];
 
-// Offscreen canvases for processing
+// offscreen canvases for processing
 export const objectCanvas = document.createElement('canvas');
 export const objectCtx = objectCanvas.getContext('2d');
 
@@ -30,7 +30,49 @@ export const contentCtx = contentCanvas.getContext('2d');
 
 export const tempOverlayCanvas = document.createElement('canvas');
 
-// Cache & Render state
+// memoize whitened overlays per index
+const whitenedOverlayCache = new Map();
+
+function getWhitenedOverlayCanvas(overlayImage, index, effectStrength) {
+    const strength = (100 - effectStrength) / 100;
+    const cached = whitenedOverlayCache.get(index);
+    if (cached && cached.img === overlayImage && cached.strength === strength &&
+        cached.canvas.width === overlayImage.naturalWidth &&
+        cached.canvas.height === overlayImage.naturalHeight) {
+        return cached.canvas;
+    }
+    let whitened = cached ? cached.canvas : null;
+    if (!whitened) {
+        whitened = document.createElement('canvas');
+    }
+    if (whitened.width !== overlayImage.naturalWidth || whitened.height !== overlayImage.naturalHeight) {
+        whitened.width = overlayImage.naturalWidth;
+        whitened.height = overlayImage.naturalHeight;
+    }
+    const whitenedCtx = whitened.getContext('2d');
+    whitenedCtx.drawImage(overlayImage, 0, 0);
+    const imageData = whitenedCtx.getImageData(0, 0, whitened.width, whitened.height);
+    const data = imageData.data;
+    for (let i = 0; i < data.length; i += 4) {
+        data[i] += (255 - data[i]) * strength;
+        data[i + 1] += (255 - data[i + 1]) * strength;
+        data[i + 2] += (255 - data[i + 2]) * strength;
+    }
+    whitenedCtx.putImageData(imageData, 0, 0);
+    whitenedOverlayCache.set(index, { img: overlayImage, strength, canvas: whitened });
+    return whitened;
+}
+
+// cache padding and wrapper state for updateCanvasDisplaySize
+let cachedContainerPadding = null;
+let cachedWrapper = null;
+let lastWrapperW = -1;
+let lastWrapperH = -1;
+
+export function invalidateCanvasPaddingCache() {
+    cachedContainerPadding = null;
+    cachedWrapper = null;
+}
 export let tornEdgeCache = [];
 export function setTornEdgeCache(val) { tornEdgeCache = val; }
 
@@ -143,26 +185,15 @@ export function drawFinalObject(objectState, imgW, imgH, totalOffsetX, totalOffs
     contentCtx.drawImage(objectState.image.element, -imgW / 2, -imgH / 2, imgW, imgH);
     contentCtx.restore();
 
-    const overlayImage = originalOverlayImages[objectState.paperFoldOverlay.currentImageIndex];
+    const overlayIndex = objectState.paperFoldOverlay.currentImageIndex;
+    const overlayImage = originalOverlayImages[overlayIndex];
     if (overlayImage && overlayImage.complete && overlayImage.naturalWidth > 0) {
-        const tempCtx = tempOverlayCanvas.getContext('2d');
-        tempOverlayCanvas.width = overlayImage.naturalWidth;
-        tempOverlayCanvas.height = overlayImage.naturalHeight;
-        tempCtx.drawImage(overlayImage, 0, 0);
-        const imageData = tempCtx.getImageData(0, 0, tempOverlayCanvas.width, tempOverlayCanvas.height);
-        const data = imageData.data;
         const effectStrength = objectState.paperFoldOverlay.enabled ? objectState.paperFoldOverlay.opacity : 0;
-        const strength = (100 - effectStrength) / 100;
-        for (let i = 0; i < data.length; i += 4) {
-            data[i] += (255 - data[i]) * strength;
-            data[i + 1] += (255 - data[i + 1]) * strength;
-            data[i + 2] += (255 - data[i + 2]) * strength;
-        }
-        tempCtx.putImageData(imageData, 0, 0);
+        const whitenedCanvas = getWhitenedOverlayCanvas(overlayImage, overlayIndex, effectStrength);
         contentCtx.save();
         contentCtx.translate(centerX, centerY);
         contentCtx.globalCompositeOperation = objectState.paperFoldOverlay.blendMode;
-        contentCtx.drawImage(tempOverlayCanvas, -imgW / 2, -imgH / 2, imgW, imgH);
+        contentCtx.drawImage(whitenedCanvas, -imgW / 2, -imgH / 2, imgW, imgH);
         contentCtx.restore();
     }
 
@@ -263,7 +294,7 @@ export async function draw(elapsedTime = 0, animationHelpers = {}) {
 
     ctx.save();
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    // Apply background filters
+    // apply background filters
     let bgFilterString = '';
     const bgCC = state.background.effects.colorCorrection;
     if (bgCC.enabled) {
@@ -284,7 +315,7 @@ export async function draw(elapsedTime = 0, animationHelpers = {}) {
 
     const bgOffsetX = (canvas.width * state.background.transform.offset.x) / 100;
     const bgOffsetY = (canvas.height * (state.background.transform.offset.y * -1)) / 100;
-    // Draw the background image if it exists
+    // draw background image if present
     if (state.background.element) {
         ctx.save();
         if (state.background.transform.mode === 'fill') {
@@ -321,7 +352,7 @@ export async function draw(elapsedTime = 0, animationHelpers = {}) {
         ctx.restore();
     }
 
-    // Draw the object
+    // draw object
     const objectState = state.object;
     if (objectState.image.element) {
         const animState = objectState.animation;
@@ -426,14 +457,21 @@ export function updateInternalCanvasResolution() {
 
     const dims = RESOLUTION_MAPS[PREVIEW_RESOLUTION_KEY]?.[aspectRatioKey];
 
+    let targetW, targetH;
     if (!dims) {
         console.error(`Dimensi pratinjau tidak ditemukan untuk ${PREVIEW_RESOLUTION_KEY}! Kembali ke 540p.`);
         const fallbackDims = RESOLUTION_MAPS['540']?.[aspectRatioKey];
-        canvas.width = fallbackDims ? fallbackDims.w : 960;
-        canvas.height = fallbackDims ? fallbackDims.h : 540;
+        targetW = fallbackDims ? fallbackDims.w : 960;
+        targetH = fallbackDims ? fallbackDims.h : 540;
     } else {
-        canvas.width = dims.w;
-        canvas.height = dims.h;
+        targetW = dims.w;
+        targetH = dims.h;
+    }
+
+    // only assign canvas size on real change to avoid flicker
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
     }
 
     const imageSizeSlider = document.getElementById('image-size');
@@ -443,19 +481,28 @@ export function updateInternalCanvasResolution() {
     const offscreenCanvasWidth = Math.round(canvas.width * offscreenMultiplier);
     const offscreenCanvasHeight = Math.round(canvas.height * offscreenMultiplier);
 
-    objectCanvas.width = contentCanvas.width = finalObjectCanvas.width = offscreenCanvasWidth;
-    objectCanvas.height = contentCanvas.height = finalObjectCanvas.height = offscreenCanvasHeight;
+    if (objectCanvas.width !== offscreenCanvasWidth || objectCanvas.height !== offscreenCanvasHeight) {
+        objectCanvas.width = contentCanvas.width = finalObjectCanvas.width = offscreenCanvasWidth;
+        objectCanvas.height = contentCanvas.height = finalObjectCanvas.height = offscreenCanvasHeight;
+    }
 
     requestRedraw();
 }
 
 export function updateCanvasDisplaySize() {
-    if (!canvasContainer) return;
-    const containerStyle = window.getComputedStyle(canvasContainer);
-    const paddingX = parseFloat(containerStyle.paddingLeft) + parseFloat(containerStyle.paddingRight);
-    const paddingY = parseFloat(containerStyle.paddingTop) + parseFloat(containerStyle.paddingBottom);
-    let availableWidth = canvasContainer.offsetWidth - paddingX;
-    let availableHeight = canvasContainer.offsetHeight - paddingY;
+    if (!canvasContainer || !canvas || !canvas.height) return;
+    // batch layout reads before writes
+    const containerW = canvasContainer.offsetWidth;
+    const containerH = canvasContainer.offsetHeight;
+    if (!cachedContainerPadding) {
+        const containerStyle = window.getComputedStyle(canvasContainer);
+        cachedContainerPadding = {
+            x: parseFloat(containerStyle.paddingLeft) + parseFloat(containerStyle.paddingRight),
+            y: parseFloat(containerStyle.paddingTop) + parseFloat(containerStyle.paddingBottom)
+        };
+    }
+    let availableWidth = containerW - cachedContainerPadding.x;
+    let availableHeight = containerH - cachedContainerPadding.y;
 
     availableWidth = Math.max(10, availableWidth);
     availableHeight = Math.max(10, availableHeight);
@@ -469,10 +516,16 @@ export function updateCanvasDisplaySize() {
         displayW = displayH * canvasRatio;
     }
 
-    const wrapper = document.getElementById('canvas-wrapper');
-    if (wrapper) {
-        wrapper.style.width = `${Math.round(displayW)}px`;
-        wrapper.style.height = `${Math.round(displayH)}px`;
+    const roundedW = Math.round(displayW);
+    const roundedH = Math.round(displayH);
+    if (roundedW === lastWrapperW && roundedH === lastWrapperH) return;
+    lastWrapperW = roundedW;
+    lastWrapperH = roundedH;
+
+    if (!cachedWrapper) cachedWrapper = document.getElementById('canvas-wrapper');
+    if (cachedWrapper) {
+        cachedWrapper.style.width = `${roundedW}px`;
+        cachedWrapper.style.height = `${roundedH}px`;
     }
 }
 

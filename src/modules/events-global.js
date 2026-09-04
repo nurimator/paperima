@@ -2,7 +2,7 @@ import { applyAccentColor } from './utils.js';
 import {
     state, savePreferences, resetPreferences, resetMainSettings, resetSectionSettings
 } from './state.js';
-import { resizeAndRedrawAll, requestRedraw, setIsCacheGenerationNeeded } from './renderer.js';
+import { resizeAndRedrawAll, requestRedraw, setIsCacheGenerationNeeded, invalidateCanvasPaddingCache, updateCanvasDisplaySize } from './renderer.js';
 import { skinSlider, showConfirmationPopup } from './ui-controls.js';
 import {
     showTab, animateCanvasResize, togglePanel, syncDisplayModeUI,
@@ -19,14 +19,27 @@ export function initGlobalEventListeners() {
     const topNotificationPopup = document.getElementById('top-notification-popup');
     const topNotificationCloseBtn = topNotificationPopup ? topNotificationPopup.querySelector('.close-btn') : null;
 
+    let pendingWindowResize = false;
     window.addEventListener('resize', () => {
-        if (state.displayMode === 'auto') {
-            const newSize = window.innerWidth < 1280 ? 'compact' : 'normal';
-            if (newSize !== state.uiSize) {
-                applyUISize(newSize);
+        // coalesce resize bursts to one frame
+        if (pendingWindowResize) return;
+        pendingWindowResize = true;
+        requestAnimationFrame(() => {
+            pendingWindowResize = false;
+            let alreadyResized = false;
+            if (state.displayMode === 'auto') {
+                const newSize = window.innerWidth < 1280 ? 'compact' : 'normal';
+                if (newSize !== state.uiSize) {
+                    // applyUISize already resizes + invalidates + saves.
+                    applyUISize(newSize);
+                    alreadyResized = true;
+                }
             }
-        }
-        resizeAndRedrawAll();
+            if (!alreadyResized) {
+                invalidateCanvasPaddingCache();
+                resizeAndRedrawAll();
+            }
+        });
     });
 
     const prevResBtns = document.getElementById('preview-resolution-btns');
@@ -325,27 +338,35 @@ export function initGlobalEventListeners() {
     }
 
     let dragOffset = 0;
+    let dragFooterHeight = 0;
+    let dragCanvasContainer = null;
+    let pendingDragResize = false;
     const mobilePanelHeader = document.getElementById('mobile-panel-header');
 
     const resizerMove = (e) => {
         e.preventDefault();
         const clientY = e.touches ? e.touches[0].clientY : e.clientY;
         const totalHeight = window.innerHeight;
-        const mobileFooter = document.getElementById('mobile-footer');
-        const footerHeight = mobileFooter ? mobileFooter.offsetHeight : 0;
         const minHeight = totalHeight * 0.20;
 
         let canvasHeight = clientY - dragOffset;
         canvasHeight = Math.max(minHeight, canvasHeight);
-        canvasHeight = Math.min(totalHeight - minHeight - footerHeight, canvasHeight);
+        canvasHeight = Math.min(totalHeight - minHeight - dragFooterHeight, canvasHeight);
 
         const panelHeight = totalHeight - canvasHeight;
 
-        const canvasContainer = document.getElementById('canvas-container');
-        if (canvasContainer) canvasContainer.style.flexBasis = `${canvasHeight}px`;
+        // keep writes synchronous for instant drag
+        if (dragCanvasContainer) dragCanvasContainer.style.flexBasis = `${canvasHeight}px`;
         if (panelWrapper) panelWrapper.style.flexBasis = `${panelHeight}px`;
 
-        requestAnimationFrame(resizeAndRedrawAll);
+        // coalesce mid-drag to display-size sync, full resize on stop
+        if (!pendingDragResize) {
+            pendingDragResize = true;
+            requestAnimationFrame(() => {
+                pendingDragResize = false;
+                updateCanvasDisplaySize();
+            });
+        }
     };
 
     const resizerStop = () => {
@@ -361,6 +382,11 @@ export function initGlobalEventListeners() {
     const resizerStart = (e) => {
         const clientY = e.touches ? e.touches[0].clientY : e.clientY;
         if (mobilePanelHeader) dragOffset = clientY - mobilePanelHeader.getBoundingClientRect().top;
+
+        // cache move handler reads to avoid reflow
+        const mobileFooter = document.getElementById('mobile-footer');
+        dragFooterHeight = mobileFooter ? mobileFooter.offsetHeight : 0;
+        dragCanvasContainer = document.getElementById('canvas-container');
 
         body.style.userSelect = 'none';
         document.addEventListener('mousemove', resizerMove);

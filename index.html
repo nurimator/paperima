@@ -15,23 +15,33 @@
 </head>
 
 <body class="bg-slate-900 relative">
-    <!-- SVG filter definition for the torn edge effect -->
+    <script>
+        // restore saved panel width before first paint
+        try {
+            var __prefs = null;
+            try { __prefs = JSON.parse(localStorage.getItem('paperaMeUserPreferences') || 'null'); } catch (e) {}
+            if (__prefs && typeof __prefs.desktopPanelWidth === 'number' && isFinite(__prefs.desktopPanelWidth)) {
+                document.body.style.setProperty('--panel-width', __prefs.desktopPanelWidth + 'px');
+            }
+        } catch (e) {}
+    </script>
+    <!-- torn edge SVG filter -->
     <svg width="0" height="0" style="position:absolute; z-index: -1;">
         <defs>
             <filter id="combined-filter" x="-50%" y="-50%" width="200%" height="200%">
-                <!-- Dilate the source image to create the stroke thickness -->
+                <!-- dilate source for stroke thickness -->
                 <feMorphology id="torn-dilate" in="SourceGraphic" operator="dilate" radius="10" result="dilatedShape" />
-                <!-- Generate fractal noise -->
+                <!-- fractal noise -->
                 <feTurbulence id="torn-turbulence" type="fractalNoise" baseFrequency="0.02" numOctaves="3"
                     result="tornNoise" />
-                <!-- Use the noise to displace the edges of the dilated shape -->
+                <!-- displace dilated edges with noise -->
                 <feDisplacementMap id="torn-displacement" in="dilatedShape" in2="tornNoise" scale="15"
                     xChannelSelector="R" yChannelSelector="G" result="tornEdgeShape" />
-                <!-- Create a solid color for the stroke -->
+                <!-- solid stroke color -->
                 <feFlood id="torn-flood" flood-color="#FFFFFF" result="strokeColor" />
-                <!-- Combine the color with the torn edge shape -->
+                <!-- combine color with torn shape -->
                 <feComposite in="strokeColor" in2="tornEdgeShape" operator="in" result="coloredTornEdge" />
-                <!-- Merge the torn edge stroke with the original image -->
+                <!-- merge torn edge with image -->
                 <feMerge>
                     <feMergeNode in="coloredTornEdge" />
                     <feMergeNode in="SourceGraphic" />
@@ -40,18 +50,18 @@
         </defs>
     </svg>
 
-    <!-- Main container for the canvas -->
+    <!-- canvas container -->
     <main id="canvas-container" class="w-screen h-screen flex items-center justify-center p-10">
         <div id="canvas-wrapper" class="shadow-lg border-4 border-[var(--border-color)]">
             <canvas id="main-canvas"></canvas>
         </div>
     </main>
 
-    <!-- Settings panel wrapper -->
+    <!-- settings panel wrapper -->
     <div id="desktop-resizer" class="desktop-only z-50"></div>
     <div id="settings-panel-wrapper"
         class="absolute inset-y-0 right-0 h-full w-full transition-transform duration-300 ease-in-out z-40">
-        <!-- Handle to open/close the settings panel on desktop -->
+        <!-- desktop panel toggle handle -->
         <button id="panel-handle" class="main-handle" aria-label="Toggle settings">
             <svg id="handle-icon-closed" class="w-7 h-7" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
                 fill="currentColor">
@@ -66,7 +76,7 @@
                 </path>
             </svg>
         </button>
-        <!-- Tab handles for desktop -->
+        <!-- desktop tab handles -->
         <button id="handle-object" class="tab-handle active" aria-label="Object">
             <svg class="w-6 h-6" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
                 <path
@@ -96,10 +106,10 @@
             </svg>
         </button>
 
-        <!-- The actual settings panel -->
+        <!-- settings panel -->
         <aside id="settings-panel"
             class="w-full h-full bg-[var(--bg-panel)] flex flex-col flex-shrink-0 border-l border-t border-b border-[var(--border-color)]">
-            <!-- Desktop header for the panel -->
+            <!-- desktop panel header -->
             <div
                 class="desktop-header sticky top-0 bg-[var(--bg-header)] z-10 flex items-center justify-between p-4 border-b border-[var(--border-color)]">
                 <h2 id="panel-title" class="text-lg font-bold text-slate-100" data-translate-key="settings"></h2>
@@ -107,15 +117,15 @@
                     class="flex items-center justify-center w-auto px-4 py-2 bg-[var(--accent-color)] text-white text-sm font-semibold hover:bg-[var(--accent-color-hover)] transition-all duration-150 cursor-pointer"
                     data-translate-key="export"></button>
             </div>
-            <!-- Mobile header for the panel (draggable) -->
+            <!-- draggable mobile panel header -->
             <div id="mobile-panel-header"></div>
 
-            <!-- Scrollable container for all controls -->
+            <!-- scrollable controls container -->
             <div class="overflow-y-auto controls-panel flex-grow p-4 md:p-4">
-                <!-- Background Tab Content -->
-                <div id="background-tab-content" class="tab-content space-y-4 md:space-y-4">
+                <!-- background tab -->
+                <div id="background-tab-content" class="tab-content hidden space-y-4 md:space-y-4">
                     <h2 class="text-lg font-bold text-slate-300" data-translate-key="canvas"></h2>
-                    <!-- Aspect Ratio Controls -->
+                    <!-- aspect ratio controls -->
                     <div id="aspect-ratio-controls">
                         <label class="text-sm font-medium text-[var(--text-muted)]"
                             data-translate-key="previewAspectRatio"></label>
@@ -132,14 +142,14 @@
                                 class="p-2.5 px-2 py-1.5 border-2 border-[var(--border-color)] text-[var(--text-muted)] text-xs font-medium transition-all duration-150">1:1</button>
                         </div>
                     </div>
-                    <!-- Solid Background Color -->
+                    <!-- solid background color -->
                     <div id="background-color-control" class="mt-4 pt-4 border-t border-[var(--border-color)]">
                         <label for="background-color" class="text-sm font-medium text-[var(--text-muted)]"
                             data-translate-key="solidBackgroundColor"></label>
                         <input type="color" id="background-color" value="#00ff00"
                             class="w-full h-10 mt-2 p-1 bg-slate-900 border border-[var(--border-color)] cursor-pointer">
                     </div>
-                    <!-- Background Image Upload -->
+                    <!-- background image upload -->
                     <div class="space-y-2 md:space-y-2 mt-4 pt-4 border-t border-[var(--border-color)]">
                         <h2 class="text-lg font-bold text-slate-300" data-translate-key="backgroundImage"></h2>
                         <label for="background-image-upload" id="background-drop-zone"
@@ -176,7 +186,7 @@
                         <input type="file" id="background-image-upload" class="hidden"
                             accept="image/png, image/jpeg, image/webp, image/svg+xml">
                     </div>
-                    <!-- Background Transform Accordion -->
+                    <!-- background transform accordion -->
                     <div class="accordion-section border border-[var(--border-color)]"
                         id="background-transform-accordion">
                         <div
@@ -258,7 +268,7 @@
                             </div>
                         </div>
                     </div>
-                    <!-- Background Blur Accordion -->
+                    <!-- background blur accordion -->
                     <div class="accordion-section border border-[var(--border-color)]" id="background-blur-accordion">
                         <div
                             class="accordion-header w-full flex items-center justify-between p-4 md:p-4 transition-colors duration-200 cursor-pointer">
@@ -300,7 +310,7 @@
                             </div>
                         </div>
                     </div>
-                    <!-- Background Vignette Accordion -->
+                    <!-- background vignette accordion -->
                     <div class="accordion-section border border-[var(--border-color)]"
                         id="background-vignette-accordion">
                         <div
@@ -372,7 +382,7 @@
                         </div>
                     </div>
 
-                    <!-- Background Color Correction Accordion -->
+                    <!-- background color correction accordion -->
                     <div class="accordion-section border border-[var(--border-color)]"
                         id="background-color-correction-accordion">
                         <div
@@ -450,13 +460,13 @@
                             data-translate-key="resetAll"></button>
                     </div>
                 </div>
-                <!-- Object Tab Content -->
+                <!-- object tab -->
                 <div id="object-tab-content" class="tab-content space-y-4 md:space-y-4">
                     <div class="flex items-center justify-between">
                         <h2 class="text-lg font-bold text-slate-300" data-translate-key="objectImage"></h2>
                     </div>
 
-                    <!-- Object Image Upload -->
+                    <!-- object image upload -->
                     <label for="image-upload" id="drop-zone"
                         class="group relative flex flex-col items-center justify-center w-full h-32 md:h-32 px-4 md:px-4 py-2 md:py-2 border-2 border-dashed border-[var(--border-color)] cursor-pointer transition-colors">
                         <div id="drop-zone-prompt"
@@ -493,9 +503,9 @@
                     </label>
                     <input type="file" id="image-upload" class="hidden"
                         accept="image/png, image/jpeg, image/webp, image/svg+xml">
-                    <!-- Controls that are only enabled when an object image is loaded -->
+                    <!-- controls enabled only with object image -->
                     <div id="image-specific-controls" class="is-disabled space-y-4 md:space-y-4">
-                        <!-- Transform Accordion -->
+                        <!-- transform accordion -->
                         <div class="accordion-section border border-[var(--border-color)]"
                             id="foreground-transform-accordion">
                             <div
@@ -564,7 +574,7 @@
                                 </div>
                             </div>
                         </div>
-                        <!-- Eraser Accordion -->
+                        <!-- eraser accordion -->
                         <div id="eraser-controls" class="accordion-section border border-[var(--border-color)] hidden">
                             <div
                                 class="accordion-header w-full flex items-center justify-between p-4 md:p-4 transition-colors duration-200 cursor-pointer">
@@ -623,7 +633,7 @@
                                 </div>
                             </div>
                         </div>
-                        <!-- Torn Edges (Stroke) Accordion -->
+                        <!-- torn edges accordion -->
                         <div class="accordion-section border border-[var(--border-color)]"
                             id="foreground-stroke-accordion">
                             <div
@@ -684,7 +694,7 @@
                                 </div>
                             </div>
                         </div>
-                        <!-- Paper Texture Accordion -->
+                        <!-- paper texture accordion -->
                         <div class="accordion-section border border-[var(--border-color)]"
                             id="paper-fold-overlay-accordion">
                             <div
@@ -740,7 +750,7 @@
                                 </div>
                             </div>
                         </div>
-                        <!-- Drop Shadow Accordion -->
+                        <!-- drop shadow accordion -->
                         <div class="accordion-section border border-[var(--border-color)]"
                             id="foreground-shadow-accordion">
                             <div
@@ -823,7 +833,7 @@
                                 </div>
                             </div>
                         </div>
-                        <!-- Movement Accordion -->
+                        <!-- movement accordion -->
                         <div class="accordion-section border border-[var(--border-color)]" id="movement-accordion">
                             <div
                                 class="accordion-header w-full flex items-center justify-between p-4 md:p-4 transition-colors duration-200 cursor-pointer">
@@ -956,7 +966,7 @@
                                 </div>
                             </div>
                         </div>
-                        <!-- Color Correction Accordion -->
+                        <!-- color correction accordion -->
                         <div class="accordion-section border border-[var(--border-color)]"
                             id="foreground-color-accordion">
                             <div
@@ -1129,7 +1139,7 @@
                     </div>
                 </div>
 
-                <!-- Info/Settings Tab Content -->
+                <!-- info tab -->
                 <div id="info-tab-content" class="tab-content hidden space-y-4 md:space-y-4 text-slate-300">
                     <div class="space-y-4">
                         <div class="space-y-2 md:space-y-2">
@@ -1283,7 +1293,7 @@
         </aside>
     </div>
 
-    <!-- Mobile footer with tabs and export button -->
+    <!-- mobile footer with tabs and export -->
     <footer id="mobile-footer"
         class="fixed bottom-0 left-0 right-0 h-16 bg-[var(--bg-header)] border-t border-[var(--border-color)] z-50 flex justify-around items-center"
         style="display: var(--mobile-footer-display);">
@@ -1325,13 +1335,13 @@
         </button>
     </footer>
 
-    <!-- Top notification popup -->
+    <!-- top notification popup -->
     <div id="top-notification-popup" class="hidden">
         <p id="top-notification-message"></p>
         <button class="close-btn">&times;</button>
     </div>
 
-    <!-- Image edit mode (fullscreen, static canvas) -->
+    <!-- image edit mode overlay -->
     <div id="edit-mode-overlay" class="hidden popup-overlay flex-col items-center justify-center p-4">
         <div class="edit-mode-panel w-full max-w-4xl flex flex-col border border-[var(--border-color)] bg-slate-900 shadow-xl">
             <div class="flex items-center justify-between gap-3 p-4 border-b border-[var(--border-color)]">
@@ -1382,11 +1392,11 @@
         </div>
     </div>
 
-    <!-- Export settings popup -->
+    <!-- export settings popup -->
     <div id="export-settings-popup" class="hidden popup-overlay flex items-center justify-center p-4">
         <div class="bg-slate-800 shadow-xl p-8 w-full max-w-sm text-left border border-[var(--border-color)]">
             <div class="space-y-4 md:space-y-4">
-                <!-- Export Format Selection -->
+                <!-- export format selection -->
                 <div>
                     <div class="flex items-center gap-2 mb-2">
                         <label class="block text-sm font-medium text-[var(--text-muted)]"
@@ -1404,7 +1414,7 @@
                     </select>
                 </div>
 
-                <!-- Resolution Settings -->
+                <!-- resolution settings -->
                 <div>
                     <label class="block text-sm font-medium text-[var(--text-muted)] mb-2"
                         data-translate-key="canvasResolution"></label>
@@ -1418,7 +1428,7 @@
                     </div>
                 </div>
 
-                <!-- Video-specific settings (FPS and Duration) -->
+                <!-- video settings, FPS and duration -->
                 <div id="video-settings">
                     <div class="grid grid-cols-2 gap-3 md:gap-3">
                         <div>
@@ -1445,7 +1455,7 @@
                     </div>
                 </div>
 
-                <!-- PNG-specific settings (Transparent Background) -->
+                <!-- PNG settings, transparent background -->
                 <div id="png-settings" class="hidden">
                     <div class="flex items-center gap-3">
                         <label class="switch">
@@ -1458,7 +1468,7 @@
                     </div>
                 </div>
 
-                <!-- JPG-specific settings (Quality) -->
+                <!-- JPG settings, quality -->
                 <div id="jpg-settings" class="hidden">
                     <div>
                         <label for="jpg-quality-slider" class="block text-sm font-medium text-[var(--text-muted)] mb-2"
@@ -1472,7 +1482,7 @@
                     </div>
                 </div>
 
-                <!-- Filename Settings -->
+                <!-- filename settings -->
                 <div>
                     <label for="export-filename-input"
                         class="block text-sm font-medium text-[var(--text-muted)] mt-4 mb-2"
@@ -1496,7 +1506,7 @@
             </div>
         </div>
     </div>
-    <!-- Export progress popup -->
+    <!-- export progress popup -->
     <div id="export-progress-popup" class="hidden popup-overlay flex-col items-center justify-center">
         <h3 data-translate-key="exportingVideo"></h3>
         <p data-translate-key="exportingVideoWait"></p>
@@ -1508,7 +1518,7 @@
             data-translate-key="cancel"></button>
     </div>
 
-    <!-- Confirmation popup for resetting settings -->
+    <!-- reset confirmation popup -->
     <div id="confirmation-popup" class="hidden popup-overlay flex items-center justify-center p-4">
         <div class="bg-slate-800 shadow-xl p-8 w-full max-w-sm text-left border border-[var(--border-color)]">
             <h3 id="confirmation-title" class="text-xl font-bold mb-4 text-slate-100"></h3>
@@ -1529,7 +1539,7 @@
             </div>
         </div>
     </div>
-    <!-- License popup -->
+    <!-- license popup -->
     <div id="license-popup" class="hidden popup-overlay flex items-center justify-center p-4">
         <div
             class="bg-slate-800 shadow-xl p-8 w-full max-w-sm text-left border border-[var(--border-color)] flex flex-col">
@@ -1537,7 +1547,7 @@
                 General Public License v3.0</h3>
             <div class="space-y-4 md:space-y-4 flex-grow overflow-hidden">
                 <div id="license-content" data-translate-key="licenseContent" class="overflow-y-auto">
-                    <!-- Content will be populated by translation system -->
+                    <!-- license content, filled by translations -->
                 </div>
             </div>
             <div class="mt-8 flex justify-end space-x-4 flex-shrink-0">

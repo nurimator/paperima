@@ -8,6 +8,9 @@ import { skinSlider, syncSliderAndInput, initContinuousSlider } from './ui-contr
 export let isScrubbing = false;
 export function setIsScrubbing(val) { isScrubbing = val; }
 
+let cachedTimelineSlider = null;
+let cachedTimelineCurrentTime = null;
+
 export function updateTimelineUI() {
     if (isScrubbing) return;
 
@@ -15,11 +18,16 @@ export function updateTimelineUI() {
     const totalDuration = state.export.duration;
     const currentTime = (elapsed / 1000) % totalDuration;
 
-    const timelineSlider = document.getElementById('timeline-slider');
-    const timelineCurrentTime = document.getElementById('timeline-current-time');
+    // cache static nodes to avoid per-frame lookup
+    if (!cachedTimelineSlider || !cachedTimelineSlider.isConnected) {
+        cachedTimelineSlider = document.getElementById('timeline-slider');
+    }
+    if (!cachedTimelineCurrentTime || !cachedTimelineCurrentTime.isConnected) {
+        cachedTimelineCurrentTime = document.getElementById('timeline-current-time');
+    }
 
-    if (timelineSlider) timelineSlider.value = currentTime;
-    if (timelineCurrentTime) timelineCurrentTime.textContent = `${currentTime.toFixed(2)}s`;
+    if (cachedTimelineSlider) cachedTimelineSlider.value = currentTime;
+    if (cachedTimelineCurrentTime) cachedTimelineCurrentTime.textContent = `${currentTime.toFixed(2)}s`;
 }
 
 export function syncDurationInputs(newValue) {
@@ -213,7 +221,7 @@ export function renderKeyframeProperties() {
                     </div>
                 </div>
                 <div class="accordion-body space-y-4 p-4 border-t border-[var(--border-color)]">
-                    <!-- Scale -->
+                    <!-- scale -->
                     <div>
                         <label class="text-sm font-medium text-[var(--text-muted)] mb-2 block" data-translate-key="imageSize"></label>
                         <div class="flex items-center gap-3">
@@ -221,7 +229,7 @@ export function renderKeyframeProperties() {
                             <input type="number" id="kf-scale-input" min="10" max="200" value="${keyframe.scale}" class="number-input-uniform bg-slate-900 border border-[var(--border-color)] py-1 px-2 text-sm">
                         </div>
                     </div>
-                    <!-- Offset X -->
+                    <!-- offset-x -->
                     <div>
                         <label class="text-sm font-medium text-[var(--text-muted)] mb-2 block" data-translate-key="offsetX"></label>
                         <div class="flex items-center gap-3">
@@ -229,7 +237,7 @@ export function renderKeyframeProperties() {
                             <input type="number" id="kf-offset-x-input" min="-150" max="150" value="${keyframe.x}" class="number-input-uniform bg-slate-900 border border-[var(--border-color)] py-1 px-2 text-sm">
                         </div>
                     </div>
-                    <!-- Offset Y -->
+                    <!-- offset-y -->
                     <div>
                         <label class="text-sm font-medium text-[var(--text-muted)] mb-2 block" data-translate-key="offsetY"></label>
                         <div class="flex items-center gap-3">
@@ -237,7 +245,7 @@ export function renderKeyframeProperties() {
                             <input type="number" id="kf-offset-y-input" min="-150" max="150" value="${keyframe.y}" class="number-input-uniform bg-slate-900 border border-[var(--border-color)] py-1 px-2 text-sm">
                         </div>
                     </div>
-                    <!-- Rotation -->
+                    <!-- rotation -->
                     <div>
                         <label id="kf-rotation-label" class="text-sm font-medium text-[var(--text-muted)] mb-2 block" data-translate-key="rotation"></label>
                         <div class="flex items-center gap-3">
@@ -245,7 +253,7 @@ export function renderKeyframeProperties() {
                             <input type="number" id="kf-rotation-input" value="${keyframe.rotation}" class="number-input-uniform bg-slate-900 border border-[var(--border-color)] py-1 px-2 text-sm">
                         </div>
                     </div>
-                    <!-- Easing -->
+                    <!-- easing -->
                     <div class="pt-4 border-t border-slate-700">
                         <label class="text-sm font-medium text-[var(--text-muted)] mb-2 block" data-translate-key="easingToNext"></label>
                         <div id="kf-easing-btns" class="space-y-2">
@@ -261,7 +269,7 @@ export function renderKeyframeProperties() {
                             </div>
                         </div>
                     </div>
-                    <!-- Paper Animation -->
+                    <!-- paper animation -->
                     <div class="pt-4 border-t border-slate-700">
                         <label class="text-sm font-medium text-[var(--text-muted)] mb-2 block" data-translate-key="keyframeAnim"></label>
                         <div id="kf-paper-anim-btns" class="grid grid-cols-3 gap-2 btn-group-toggle">
