@@ -1,74 +1,74 @@
-export function parseClampedInt(raw, min, max, fallback) {
-    const n = parseInt(raw, 10);
-    if (Number.isNaN(n)) return fallback;
-    return Math.min(max, Math.max(min, n));
-}
+// Fraction of the tolerance that is erased completely. The remaining band
+// fades out so erased areas get soft edges instead of jagged ones.
+const SOLID_TOLERANCE = 0.85;
 
-export function paintDot(ctx2d, x, y, radius) {
-    ctx2d.beginPath();
-    ctx2d.arc(x, y, radius, 0, Math.PI * 2);
-    ctx2d.fill();
-}
+// Find the pixels whose RGB distance to the pixel at (x, y) is within
+// `tolerance`. With `contiguous`, only pixels connected to that point count.
+// Returns the erase strength of every pixel plus the bounds of the match, or
+// null when the point is outside the image or fully transparent.
+export function matchColor({ data, width, height }, x, y, tolerance, contiguous = false) {
+    const px = Math.floor(x);
+    const py = Math.floor(y);
+    if (!(px >= 0 && py >= 0 && px < width && py < height)) return null;
 
-// Copy source and punch a destination-out stroke. Returns a new canvas,
-// or null when inputs are invalid.
-export function brushErase(source, x, y, prevX, prevY, radius) {
-    if (!source || !source.width || !source.height) return null;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    if (!Number.isFinite(radius) || radius <= 0) return null;
+    const start = py * width + px;
+    if (data[start * 4 + 3] === 0) return null;
+    const r = data[start * 4];
+    const g = data[start * 4 + 1];
+    const b = data[start * 4 + 2];
 
-    const out = document.createElement('canvas');
-    out.width = source.width;
-    out.height = source.height;
-    const ctx = out.getContext('2d');
-    ctx.drawImage(source, 0, 0);
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = '#000';
-    ctx.strokeStyle = '#000';
-    ctx.lineWidth = radius * 2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    if (Number.isFinite(prevX) && Number.isFinite(prevY)) {
-        ctx.beginPath();
-        ctx.moveTo(prevX, prevY);
-        ctx.lineTo(x, y);
-        ctx.stroke();
-    }
-    paintDot(ctx, x, y, radius);
-    ctx.globalCompositeOperation = 'source-over';
-    return out;
-}
+    const solid = tolerance * SOLID_TOLERANCE;
+    const solidSq = solid * solid;
+    const toleranceSq = tolerance * tolerance;
+    const strengthAt = (i) => {
+        const o = i * 4;
+        if (data[o + 3] === 0) return 0;
+        const dr = data[o] - r;
+        const dg = data[o + 1] - g;
+        const db = data[o + 2] - b;
+        const distSq = dr * dr + dg * dg + db * db;
+        if (distSq <= solidSq) return 255;
+        if (distSq >= toleranceSq) return 0;
+        return Math.round(255 * (tolerance - Math.sqrt(distSq)) / (tolerance - solid));
+    };
 
-// Copy source and clear every pixel within RGB distance of the tapped
-// pixel. Returns a new canvas, or null when inputs are invalid.
-export function colorErase(source, x, y, tolerance) {
-    if (!source || !source.width || !source.height) return null;
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    const strength = new Uint8ClampedArray(width * height);
+    let minX = px, maxX = px, minY = py, maxY = py;
+    const mark = (i, value, cx, cy) => {
+        strength[i] = value;
+        if (cx < minX) minX = cx;
+        if (cx > maxX) maxX = cx;
+        if (cy < minY) minY = cy;
+        if (cy > maxY) maxY = cy;
+    };
 
-    const out = document.createElement('canvas');
-    out.width = source.width;
-    out.height = source.height;
-    const ctx = out.getContext('2d');
-    ctx.drawImage(source, 0, 0);
-
-    const ix = Math.floor(Math.max(0, Math.min(source.width - 1, x)));
-    const iy = Math.floor(Math.max(0, Math.min(source.height - 1, y)));
-    const imageData = ctx.getImageData(0, 0, source.width, source.height);
-    const data = imageData.data;
-    const pixelIndex = (iy * source.width + ix) * 4;
-    const targetR = data[pixelIndex];
-    const targetG = data[pixelIndex + 1];
-    const targetB = data[pixelIndex + 2];
-
-    for (let i = 0; i < data.length; i += 4) {
-        const dr = data[i] - targetR;
-        const dg = data[i + 1] - targetG;
-        const db = data[i + 2] - targetB;
-        const distance = Math.sqrt(dr * dr + dg * dg + db * db);
-        if (distance <= tolerance) {
-            data[i + 3] = 0;
+    if (contiguous) {
+        const stack = [start];
+        mark(start, 255, px, py);
+        const visit = (i, cx, cy) => {
+            if (strength[i] !== 0) return;
+            const value = strengthAt(i);
+            if (value === 0) return;
+            mark(i, value, cx, cy);
+            stack.push(i);
+        };
+        while (stack.length > 0) {
+            const i = stack.pop();
+            const cx = i % width;
+            const cy = (i - cx) / width;
+            if (cx > 0) visit(i - 1, cx - 1, cy);
+            if (cx < width - 1) visit(i + 1, cx + 1, cy);
+            if (cy > 0) visit(i - width, cx, cy - 1);
+            if (cy < height - 1) visit(i + width, cx, cy + 1);
+        }
+    } else {
+        for (let cy = 0, i = 0; cy < height; cy++) {
+            for (let cx = 0; cx < width; cx++, i++) {
+                const value = strengthAt(i);
+                if (value !== 0) mark(i, value, cx, cy);
+            }
         }
     }
-    ctx.putImageData(imageData, 0, 0);
-    return out;
+
+    return { strength, bounds: { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 } };
 }

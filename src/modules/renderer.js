@@ -108,10 +108,15 @@ export function initRendererElements() {
     tornFlood = document.getElementById('torn-flood');
 }
 
+let cacheGenerationId = 0;
+
+// A newer call replaces a running one, so an edited image never ends up with
+// the torn edges of the version before it.
 export async function generateTornEdgeCache() {
-    if (isGeneratingCache || !state.object.image.element || !state.object.stroke.enabled) {
+    if (!state.object.image.element || !state.object.stroke.enabled) {
         return;
     }
+    const generationId = ++cacheGenerationId;
     isGeneratingCache = true;
     isCacheGenerationNeeded = false;
     console.log("Starting progressive cache generation...");
@@ -149,12 +154,14 @@ export async function generateTornEdgeCache() {
         const img = new Image();
         img.src = cacheCanvas.toDataURL();
         await img.decode();
+        if (generationId !== cacheGenerationId) return;
 
         newCache[i] = img;
         tornEdgeCache = [...newCache];
         requestRedraw();
 
         await new Promise(resolve => setTimeout(resolve, 16));
+        if (generationId !== cacheGenerationId) return;
     }
 
     isGeneratingCache = false;
@@ -288,7 +295,7 @@ export function drawFinalObject(objectState, imgW, imgH, totalOffsetX, totalOffs
 
 export async function draw(elapsedTime = 0, animationHelpers = {}) {
     const { getVisualStateAtTime, getAdvancedTransform } = animationHelpers;
-    if (isCacheGenerationNeeded && !isGeneratingCache && !isLiveTornEdgePreview) {
+    if (isCacheGenerationNeeded && !isLiveTornEdgePreview) {
         generateTornEdgeCache();
     }
 

@@ -24,7 +24,7 @@ export const LAYER_IMAGE_URLS = [
 ];
 
 export const DEFAULT_OBJECT_STATE = {
-    image: { element: null, originalElement: null, uneditedElement: null, cropFrac: null, size: 80, offset: { x: 0, y: 0 }, rotation: 0, file: null, isSVG: false, originalSVGSrc: null },
+    image: { element: null, originalElement: null, edit: null, size: 80, offset: { x: 0, y: 0 }, rotation: 0, file: null, isSVG: false },
     stroke: { enabled: true, width: 25, roughness: 25, detail: 0.020, seed: 0 },
     shadow: { enabled: true, offsetX: 5, offsetY: -5, blur: 5, color: '#000000', opacity: 50 },
     color: { enabled: false, hue: 0, saturation: 0, brightness: 0, colorize: false },
@@ -51,11 +51,10 @@ export const DEFAULT_OBJECT_STATE = {
         lastImageSwitchTime: 0
     },
     eraser: {
-        enabled: false,
         mode: 'brush',
         brushSize: 20,
         colorTolerance: 32,
-        dirty: false
+        contiguous: false
     },
     animation: {
         mode: 'simple',

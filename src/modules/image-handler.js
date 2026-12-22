@@ -1,7 +1,7 @@
 import { state, setAnimationStartTime, setPauseStartTime } from './state.js';
-import { setIsCacheGenerationNeeded, requestRedraw } from './renderer.js';
+import { requestRedraw } from './renderer.js';
 import { updateUIFromState, updatePlayPauseButton } from './ui-sync.js';
-import { disableEraser } from './eraser.js';
+import { setImageEdit } from './image-edit.js';
 import { DEFAULT_OBJECT_STATE } from './constants.js';
 
 export function handleImageFile(file, target) {
@@ -48,80 +48,16 @@ export function handleImageFile(file, target) {
                 return;
             }
 
-            state.object.eraser = JSON.parse(JSON.stringify(DEFAULT_OBJECT_STATE.eraser));
-            state.object.image.uneditedElement = null;
-            state.object.image.cropFrac = null;
-            disableEraser();
+            Object.assign(state.object.image, { originalElement: highResImg, file, isSVG });
+            state.object.eraser = { ...DEFAULT_OBJECT_STATE.eraser };
+            setImageEdit(null);
 
-            state.object.image.originalElement = highResImg;
-            state.object.image.file = file;
-            state.object.image.isSVG = isSVG;
-            if (isSVG) {
-                state.object.image.originalSVGSrc = event.target.result;
-            } else {
-                state.object.image.originalSVGSrc = null;
-            }
-
-            const MAX_PREVIEW_SIZE = 800;
-            let previewWidth, previewHeight;
-
-            if (isSVG) {
-                const ratio = highResImg.width / highResImg.height;
-                if (ratio > 1) {
-                    previewWidth = MAX_PREVIEW_SIZE;
-                    previewHeight = MAX_PREVIEW_SIZE / ratio;
-                } else {
-                    previewHeight = MAX_PREVIEW_SIZE;
-                    previewWidth = MAX_PREVIEW_SIZE * ratio;
-                }
-            } else {
-                previewWidth = highResImg.width;
-                previewHeight = highResImg.height;
-
-                if (previewWidth > MAX_PREVIEW_SIZE || previewHeight > MAX_PREVIEW_SIZE) {
-                    const ratio = previewWidth / previewHeight;
-                    if (ratio > 1) {
-                        previewWidth = MAX_PREVIEW_SIZE;
-                        previewHeight = MAX_PREVIEW_SIZE / ratio;
-                    } else {
-                        previewHeight = MAX_PREVIEW_SIZE;
-                        previewWidth = MAX_PREVIEW_SIZE * ratio;
-                    }
-                }
-            }
-
-            const resampleCanvas = document.createElement('canvas');
-            const resampleCtx = resampleCanvas.getContext('2d');
-            resampleCanvas.width = previewWidth;
-            resampleCanvas.height = previewHeight;
-            resampleCtx.drawImage(highResImg, 0, 0, previewWidth, previewHeight);
-
-            const previewImg = new Image();
-            previewImg.onload = () => {
-                const paddedCanvas = document.createElement('canvas');
-                const paddedCtx = paddedCanvas.getContext('2d');
-                const paddingX = previewImg.width * 0.25;
-                const paddingY = previewImg.height * 0.25;
-                paddedCanvas.width = previewImg.width + paddingX * 2;
-                paddedCanvas.height = previewImg.height + paddingY * 2;
-                paddedCtx.drawImage(previewImg, paddingX, paddingY);
-
-                const finalPaddedImg = new Image();
-                finalPaddedImg.onload = () => {
-                    state.object.image.element = finalPaddedImg;
-                    state.object.image.uneditedElement = finalPaddedImg;
-                    setIsCacheGenerationNeeded(true);
-                    state.object.animation.isPlaying = true;
-                    setAnimationStartTime(performance.now());
-                    setPauseStartTime(0);
-                    state.object.paperFoldOverlay.lastImageSwitchTime = performance.now();
-                    updatePlayPauseButton();
-                    updateUIFromState();
-                    requestRedraw();
-                };
-                finalPaddedImg.src = paddedCanvas.toDataURL();
-            };
-            previewImg.src = resampleCanvas.toDataURL();
+            state.object.animation.isPlaying = true;
+            setAnimationStartTime(performance.now());
+            setPauseStartTime(0);
+            state.object.paperFoldOverlay.lastImageSwitchTime = performance.now();
+            updatePlayPauseButton();
+            updateUIFromState();
         };
         highResImg.onerror = () => {
             console.error(`Gagal memuat gambar ${target}`);

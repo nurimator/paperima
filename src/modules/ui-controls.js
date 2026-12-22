@@ -318,15 +318,25 @@ export function showConfirmationPopup(titleKey, messageKey, options = {}) {
             resetImagesOption.style.display = 'none';
         }
 
+        const previousFocus = document.activeElement;
         confirmationPopup.classList.remove('hidden');
+        confirmCancelBtn.focus();
 
         const handleConfirm = () => closeAndResolve(true);
         const handleCancel = () => closeAndResolve(false);
+        const handleEscape = (e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopPropagation();
+            handleCancel();
+        };
 
         function closeAndResolve(isConfirmed) {
             confirmationPopup.classList.add('hidden');
             confirmContinueBtn.removeEventListener('click', handleConfirm);
             confirmCancelBtn.removeEventListener('click', handleCancel);
+            window.removeEventListener('keydown', handleEscape, true);
+            previousFocus?.focus?.({ preventScroll: true });
             const result = {
                 confirmed: isConfirmed,
                 deleteImages: options.showDeleteImagesCheckbox ? deleteImagesCheckbox.checked : false
@@ -336,5 +346,6 @@ export function showConfirmationPopup(titleKey, messageKey, options = {}) {
 
         confirmContinueBtn.addEventListener('click', handleConfirm, { once: true });
         confirmCancelBtn.addEventListener('click', handleCancel, { once: true });
+        window.addEventListener('keydown', handleEscape, true);
     });
 }

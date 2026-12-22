@@ -1,702 +1,913 @@
-import { state } from './state.js';
-import { requestRedraw, setIsCacheGenerationNeeded } from './renderer.js';
-import { enableEraser, disableEraser, resetEraserImage, EDIT_MODE_EVENT } from './eraser.js';
-import { parseClampedInt, brushErase, colorErase } from './erase-utils.js';
-import { skinSlider } from './ui-controls.js';
+import { state, animationStartTime, setAnimationStartTime } from './state.js';
+import { createCanvas, setImageEdit } from './image-edit.js';
+import { EditHistory } from './edit-history.js';
+import { matchColor } from './erase-utils.js';
+import {
+    clamp, cropToPixels, getWorkSize, hitTestRect, isFullRect, moveRect,
+    pixelsToCrop, ratioRect, rectFromPoints, rectsEqual, resizeRect, resizeRectWithRatio
+} from './edit-geometry.js';
+import { showConfirmationPopup } from './ui-controls.js';
 import { translations } from './translations.js';
 
-const BRUSH_MIN = 5;
-const BRUSH_MAX = 100;
-const TOL_MIN = 0;
-const TOL_MAX = 255;
+const MODES = ['brush', 'restore', 'color', 'crop'];
+const MODE_TEXT = {
+    brush: { title: 'editTitleBrush', hint: 'editHintBrush' },
+    restore: { title: 'editTitleRestore', hint: 'editHintRestore' },
+    color: { title: 'editTitleColor', hint: 'editHintColor' },
+    crop: { title: 'editTitleCrop', hint: 'editHintCrop' }
+};
+const CROP_CURSORS = {
+    nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize',
+    n: 'ns-resize', s: 'ns-resize', w: 'ew-resize', e: 'ew-resize', move: 'move'
+};
+const VIEW_MARGIN = 24;
+const MAX_ZOOM = 8;
+const ZOOM_STEP = 1.5;
+// Pointer travel that still counts as a tap, in CSS pixels.
+const TAP_SLOP = 8;
+const BRUSH_PREVIEW_MS = 800;
+const CROP_MIN_SIZE = 16;
+const HANDLE_REACH = { mouse: 12, touch: 24 };
+const BRUSH_KEY_STEP = 5;
 
-let editOpen = false;
-let editCanvas = null;
-let editWrap = null;
-let overlay = null;
-let modeButtons = null;
-let brushSlider = null;
-let brushInput = null;
-let toleranceSlider = null;
-let toleranceInput = null;
-let toleranceControl = null;
-let hintEl = null;
-let cropApplyBtn = null;
-
-const CROP_MIN_PX = 8;
-const CROP_HANDLE_PX = 12;
-let pendingCrop = null;
-let cropDrag = null;
-
-let view = { scale: 1, offsetX: 0, offsetY: 0 };
-let cursorSX = -100;
-let cursorSY = -100;
-let cursorVisible = false;
-let dragging = false;
-let lastIX = null;
-let lastIY = null;
-
-let preEditBackup = null;
-let preEditDirty = false;
-let preEditCropFrac = null;
-let wasPlaying = true;
-let wasPreviewTime = null;
+const ui = {};
+// Everything belonging to the open editor. Edits live here until they are
+// applied, so cancelling only has to drop the session.
+let session = null;
 let isInitialized = false;
 
 export function isEditModeOpen() {
-    return editOpen;
-}
-
-function clearStroke() {
-    lastIX = null;
-    lastIY = null;
+    return session !== null;
 }
 
 export function initEditMode() {
     if (isInitialized) return;
     isInitialized = true;
 
-    overlay = document.getElementById('edit-mode-overlay');
-    editCanvas = document.getElementById('edit-canvas');
-    editWrap = document.getElementById('edit-canvas-wrap');
-    modeButtons = document.getElementById('edit-mode-btns');
-    brushSlider = document.getElementById('edit-brush-size');
-    brushInput = document.getElementById('edit-brush-size-input');
-    toleranceSlider = document.getElementById('edit-tolerance');
-    toleranceInput = document.getElementById('edit-tolerance-input');
-    toleranceControl = document.getElementById('edit-tolerance-control');
-    hintEl = document.getElementById('edit-mode-hint');
-    cropApplyBtn = document.getElementById('edit-crop-apply-btn');
-    if (!overlay || !editCanvas) return;
+    const byId = (id) => document.getElementById(id);
+    Object.assign(ui, {
+        overlay: byId('edit-mode-overlay'),
+        panel: byId('edit-mode-panel'),
+        canvas: byId('edit-canvas'),
+        modeButtons: byId('edit-mode-btns'),
+        brushControl: byId('edit-brush-control'),
+        toleranceControl: byId('edit-tolerance-control'),
+        contiguous: byId('edit-contiguous'),
+        cropControl: byId('edit-crop-control'),
+        cropRatios: byId('edit-crop-ratios'),
+        cropSize: byId('edit-crop-size'),
+        cropReset: byId('edit-crop-reset-btn'),
+        title: byId('edit-tool-title'),
+        hint: byId('edit-mode-hint'),
+        brushKeys: byId('edit-brush-keys'),
+        zoomIn: byId('edit-zoom-in-btn'),
+        zoomOut: byId('edit-zoom-out-btn'),
+        zoomFit: byId('edit-zoom-fit-btn'),
+        undo: byId('edit-undo-btn'),
+        redo: byId('edit-redo-btn'),
+        reset: byId('edit-reset-btn')
+    });
+    if (!ui.overlay || !ui.canvas) return;
 
-    if (brushSlider) skinSlider(brushSlider);
-    if (toleranceSlider) skinSlider(toleranceSlider);
-
-    if (modeButtons) {
-        modeButtons.addEventListener('click', (e) => {
-            const button = e.target.closest('button');
-            if (!button || !button.dataset.mode) return;
-            if (state.object.eraser.mode === 'crop' && button.dataset.mode !== 'crop') {
-                commitCrop();
-            }
-            state.object.eraser.mode = button.dataset.mode;
-            refreshEditToolbar();
-            drawEditCanvas();
-        });
-    }
-
-    if (brushSlider && brushInput) {
-        brushSlider.addEventListener('input', (e) => {
-            const next = parseClampedInt(e.target.value, BRUSH_MIN, BRUSH_MAX, state.object.eraser.brushSize);
-            state.object.eraser.brushSize = next;
-            brushInput.value = String(next);
-            e.target.value = String(next);
-            drawEditCanvas();
-        });
-        brushInput.addEventListener('change', (e) => {
-            const next = parseClampedInt(e.target.value, BRUSH_MIN, BRUSH_MAX, state.object.eraser.brushSize);
-            state.object.eraser.brushSize = next;
-            brushSlider.value = String(next);
-            brushInput.value = String(next);
-            drawEditCanvas();
-        });
-    }
-
-    if (toleranceSlider && toleranceInput) {
-        toleranceSlider.addEventListener('input', (e) => {
-            const next = parseClampedInt(e.target.value, TOL_MIN, TOL_MAX, state.object.eraser.colorTolerance);
-            state.object.eraser.colorTolerance = next;
-            toleranceInput.value = String(next);
-            e.target.value = String(next);
-        });
-        toleranceInput.addEventListener('change', (e) => {
-            const next = parseClampedInt(e.target.value, TOL_MIN, TOL_MAX, state.object.eraser.colorTolerance);
-            state.object.eraser.colorTolerance = next;
-            toleranceSlider.value = String(next);
-            toleranceInput.value = String(next);
-        });
-    }
-
-    const resetBtn = document.getElementById('edit-reset-btn');
-    if (resetBtn) {
-        resetBtn.addEventListener('click', (e) => {
-            e.stopPropagation();
-            resetEraserImage();
-            pendingCrop = null;
-            cropDrag = null;
-            refreshEditToolbar();
-            drawEditCanvas();
-        });
-    }
-
-    const openEditorBtn = document.getElementById('open-editor-btn');
-    if (openEditorBtn) {
-        openEditorBtn.addEventListener('click', () => openEditMode());
-    }
-
-    const saveBtn = document.getElementById('edit-save-btn');
-    if (saveBtn) saveBtn.addEventListener('click', () => closeEditMode(true));
-    const cancelBtn = document.getElementById('edit-cancel-btn');
-    if (cancelBtn) cancelBtn.addEventListener('click', () => closeEditMode(false));
-    if (cropApplyBtn) cropApplyBtn.addEventListener('click', () => {
-        if (commitCrop()) {
-            refreshEditToolbar();
-            drawEditCanvas();
-        }
+    ui.modeButtons.addEventListener('click', (e) => {
+        const mode = e.target.closest('button')?.dataset.mode;
+        if (mode) setMode(mode);
+    });
+    ui.brushSize = bindRange('edit-brush-size', 'brushSize', previewBrushSize);
+    ui.tolerance = bindRange('edit-tolerance', 'colorTolerance');
+    ui.contiguous.addEventListener('change', () => {
+        state.object.eraser.contiguous = ui.contiguous.checked;
     });
 
-    window.addEventListener(EDIT_MODE_EVENT, (e) => {
-        openEditMode(e.detail && e.detail.mode);
+    ui.undo.addEventListener('click', undo);
+    ui.redo.addEventListener('click', redo);
+    ui.reset.addEventListener('click', resetAll);
+    ui.cropReset.addEventListener('click', resetCrop);
+    ui.cropRatios.addEventListener('click', (e) => {
+        const value = e.target.closest('button')?.dataset.ratio;
+        if (value) setCropRatio(value);
     });
+    ui.zoomIn.addEventListener('click', () => zoomBy(ZOOM_STEP));
+    ui.zoomOut.addEventListener('click', () => zoomBy(1 / ZOOM_STEP));
+    ui.zoomFit.addEventListener('click', resetView);
+    byId('edit-save-btn').addEventListener('click', applyAndClose);
+    byId('edit-cancel-btn').addEventListener('click', cancelAndClose);
 
-    window.addEventListener('keydown', (e) => {
-        if (editOpen && e.key === 'Escape') closeEditMode(false);
-    });
-
-    window.addEventListener('resize', () => {
-        if (editOpen) drawEditCanvas();
-    });
-
-    if (editWrap && typeof ResizeObserver !== 'undefined') {
-        const wrapObserver = new ResizeObserver(() => {
-            if (editOpen) drawEditCanvas();
-        });
-        wrapObserver.observe(editWrap);
-    }
-
-    bindEditCanvasEvents();
+    bindCanvasEvents();
+    new ResizeObserver(scheduleRender).observe(ui.canvas);
 }
 
 export function openEditMode(mode) {
-    if (editOpen) return;
-    const imgElement = state.object.image.element;
-    if (!imgElement || !imgElement.width || !imgElement.height) return;
+    const { originalElement, edit } = state.object.image;
+    if (session || !ui.canvas || !originalElement?.width || !originalElement?.height) return;
+    if (MODES.includes(mode)) state.object.eraser.mode = mode;
 
-    if (mode === 'brush' || mode === 'color' || mode === 'crop') {
-        state.object.eraser.mode = mode;
-    }
+    const { w, h } = getWorkSize(originalElement.width, originalElement.height);
+    const source = createCanvas(w, h);
+    const sourceCtx = source.getContext('2d');
+    sourceCtx.imageSmoothingQuality = 'high';
+    sourceCtx.drawImage(originalElement, 0, 0, w, h);
 
-    preEditBackup = document.createElement('canvas');
-    preEditBackup.width = imgElement.width;
-    preEditBackup.height = imgElement.height;
-    preEditBackup.getContext('2d').drawImage(imgElement, 0, 0);
-    preEditDirty = state.object.eraser.dirty;
-    preEditCropFrac = state.object.image.cropFrac ? { ...state.object.image.cropFrac } : null;
+    const mask = createCanvas(w, h);
+    const maskCtx = mask.getContext('2d');
+    if (edit?.mask) maskCtx.drawImage(edit.mask, 0, 0, w, h);
 
-    wasPlaying = state.object.animation.isPlaying;
-    wasPreviewTime = state.object.animation.previewTime;
-    state.object.animation.isPlaying = false;
+    session = {
+        w, h, source, mask, maskCtx,
+        sourcePixels: null,
+        hasMask: !!edit?.mask,
+        crop: cropToPixels(edit?.crop, w, h),
+        ratio: 'free',
+        originalSize: { w: originalElement.width, h: originalElement.height },
+        view: { zoom: 1, panX: 0, panY: 0 },
+        touches: new Map(),
+        isSpaceDown: false,
+        brushPreviewTimer: 0,
+        strokeBackup: null,
+        history: new EditHistory(swapHistoryEntry),
+        gesture: null,
+        pointer: null,
+        frame: 0,
+        isConfirming: false,
+        openedAt: performance.now(),
+        previousFocus: document.activeElement,
+        inertElements: [],
+        listeners: new AbortController()
+    };
 
-    enableEraser();
-
-    editOpen = true;
-    clearStroke();
-    overlay.classList.remove('hidden');
-    overlay.classList.add('flex');
+    ui.overlay.classList.remove('hidden');
+    ui.overlay.classList.add('flex');
     document.body.classList.add('edit-mode-open');
-    refreshEditToolbar();
-    requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (editOpen) drawEditCanvas();
-    }));
+    // Keep focus and screen readers inside the dialog.
+    for (const el of document.body.children) {
+        if (el === ui.overlay || el.id === 'confirmation-popup' || el.inert) continue;
+        el.inert = true;
+        session.inertElements.push(el);
+    }
+    const { signal } = session.listeners;
+    document.addEventListener('keydown', handleKeydown, { signal });
+    document.addEventListener('keyup', (e) => { if (e.key === ' ') setSpaceDown(false); }, { signal });
+    window.addEventListener('blur', () => setSpaceDown(false), { signal });
+
+    syncToolbar();
+    ui.panel.focus({ preventScroll: true });
+    scheduleRender();
 }
 
-export function closeEditMode(save) {
-    if (!editOpen) return;
-    if (save) {
-        commitCrop();
-    } else if (preEditBackup) {
-        state.object.image.element = preEditBackup;
-        state.object.eraser.dirty = preEditDirty;
-        state.object.image.cropFrac = preEditCropFrac;
+function applyAndClose() {
+    if (!session || session.isConfirming) return;
+    endGesture();
+    const { history, crop, w, h, mask, hasMask } = session;
+    if (history.hasChanges) {
+        const nextCrop = pixelsToCrop(crop, w, h);
+        setImageEdit(nextCrop || hasMask ? { crop: nextCrop, mask: hasMask ? mask : null } : null);
     }
-    preEditBackup = null;
-    preEditCropFrac = null;
-    pendingCrop = null;
-    cropDrag = null;
+    closeEditMode();
+}
 
-    state.object.animation.isPlaying = wasPlaying;
-    state.object.animation.previewTime = wasPreviewTime;
+async function cancelAndClose() {
+    if (!session || session.isConfirming) return;
+    endGesture();
+    if (session.history.hasChanges) {
+        session.isConfirming = true;
+        const { confirmed } = await showConfirmationPopup('confirmDiscardEditTitle', 'confirmDiscardEditMessage');
+        session.isConfirming = false;
+        if (!confirmed) {
+            ui.panel.focus({ preventScroll: true });
+            return;
+        }
+    }
+    closeEditMode();
+}
 
-    editOpen = false;
-    dragging = false;
-    cursorVisible = false;
-    clearStroke();
-    overlay.classList.add('hidden');
-    overlay.classList.remove('flex');
+function closeEditMode() {
+    const closing = session;
+    session = null;
+    cancelAnimationFrame(closing.frame);
+    clearTimeout(closing.brushPreviewTimer);
+    closing.listeners.abort();
+    closing.inertElements.forEach((el) => { el.inert = false; });
+
+    // The preview was frozen meanwhile; continue from the same playhead.
+    setAnimationStartTime(animationStartTime + (performance.now() - closing.openedAt));
+
+    ui.overlay.classList.add('hidden');
+    ui.overlay.classList.remove('flex');
     document.body.classList.remove('edit-mode-open');
-    disableEraser();
-    if (state.object.stroke.enabled) {
-        setIsCacheGenerationNeeded(true);
-    }
-    requestRedraw();
+    closing.previousFocus?.focus?.({ preventScroll: true });
+    ui.onClose?.();
 }
 
-function refreshEditToolbar() {
-    const currentMode = state.object.eraser.mode;
-    if (modeButtons) {
-        modeButtons.querySelectorAll('button').forEach((btn) => {
-            btn.classList.toggle('active', btn.dataset.mode === currentMode);
-        });
-    }
-    if (brushSlider) brushSlider.value = String(state.object.eraser.brushSize);
-    if (brushInput) brushInput.value = String(state.object.eraser.brushSize);
-    if (toleranceSlider) toleranceSlider.value = String(state.object.eraser.colorTolerance);
-    if (toleranceInput) toleranceInput.value = String(state.object.eraser.colorTolerance);
-    const brushControl = document.getElementById('edit-brush-control');
-    if (brushControl) brushControl.classList.toggle('hidden', currentMode === 'crop');
-    if (toleranceControl) {
-        toleranceControl.classList.toggle('hidden', currentMode !== 'color');
-    }
-    syncCropApplyBtn();
-    if (hintEl) {
-        const key = currentMode === 'color' ? 'editHintColor' : currentMode === 'crop' ? 'editHintCrop' : 'editHintBrush';
-        hintEl.dataset.translateKey = key;
-        const map = translations[state.language] || translations.en;
-        if (map[key]) hintEl.textContent = map[key];
-    }
-    if (editCanvas) {
-        editCanvas.style.cursor = currentMode === 'brush' ? 'none' : 'crosshair';
-    }
+// Called after the editor closes, whether or not edits were applied.
+export function onEditModeClose(callback) {
+    ui.onClose = callback;
 }
 
-function syncCropApplyBtn() {
-    if (!cropApplyBtn) return;
-    const inCrop = state.object.eraser.mode === 'crop';
-    cropApplyBtn.classList.toggle('hidden', !inCrop);
-    cropApplyBtn.disabled = !pendingCrop || pendingCrop.w < CROP_MIN_PX || pendingCrop.h < CROP_MIN_PX;
-}
+// ---------------------------------------------------------------- toolbar
 
-function fitEditCanvas() {
-    const imgElement = state.object.image.element;
-    if (!editCanvas || !editWrap || !imgElement) return false;
-    const cssW = Math.max(50, Math.floor(editWrap.clientWidth || 0));
-    if (cssW <= 50) return false;
-    const cssH = Math.max(240, Math.floor(window.innerHeight * 0.56));
-    if (editCanvas.width !== cssW || editCanvas.height !== cssH) {
-        editCanvas.width = cssW;
-        editCanvas.height = cssH;
-        editCanvas.style.width = `${cssW}px`;
-        editCanvas.style.height = `${cssH}px`;
-    }
-    const cr = getContentRect();
-    const scale = Math.min(cssW / cr.w, cssH / cr.h);
-    view = {
-        scale,
-        offsetX: (cssW - cr.w * scale) / 2,
-        offsetY: (cssH - cr.h * scale) / 2
+function bindRange(id, key, onInput) {
+    const slider = document.getElementById(id);
+    const input = document.getElementById(`${id}-input`);
+    const min = Number(slider.min);
+    const max = Number(slider.max);
+    const set = (raw) => {
+        const parsed = Math.round(Number(raw));
+        const isValid = raw !== '' && Number.isFinite(parsed);
+        const value = isValid ? clamp(parsed, min, max) : state.object.eraser[key];
+        state.object.eraser[key] = value;
+        slider.value = String(value);
+        input.value = String(value);
+        scheduleRender();
     };
-    return true;
+    slider.addEventListener('input', () => { set(slider.value); onInput?.(); });
+    input.addEventListener('change', () => { set(input.value); onInput?.(); });
+    return set;
 }
 
-// Live pixels always stay padded (25% transparent margin each side), so the
-// edit canvas shows and operates on the unpadded content rect only.
-function getContentRect() {
-    const el = state.object.image.element;
-    const mx = Math.round(el.width / 6);
-    const my = Math.round(el.height / 6);
-    return { x: mx, y: my, w: el.width - mx * 2, h: el.height - my * 2 };
+// Show the brush in the middle of the canvas while its size is being changed.
+function previewBrushSize() {
+    if (!session) return;
+    clearTimeout(session.brushPreviewTimer);
+    session.brushPreviewTimer = setTimeout(() => {
+        session.brushPreviewTimer = 0;
+        scheduleRender();
+    }, BRUSH_PREVIEW_MS);
+    scheduleRender();
 }
 
-function inContentRect(coords) {
-    const cr = getContentRect();
-    return coords.x >= cr.x && coords.x <= cr.x + cr.w && coords.y >= cr.y && coords.y <= cr.y + cr.h;
+function setMode(mode) {
+    if (!session || !MODES.includes(mode)) return;
+    endGesture();
+    const previous = state.object.eraser.mode;
+    state.object.eraser.mode = mode;
+    // Crop shows the whole image, so an old zoom position would be meaningless.
+    if (previous !== mode && (previous === 'crop' || mode === 'crop')) resetView();
+    syncToolbar();
+    scheduleRender();
 }
 
-function drawEditCanvas() {
-    if (!editOpen) return;
-    const imgElement = state.object.image.element;
-    if (!imgElement) return;
-    if (!fitEditCanvas()) return;
-    const ctx = editCanvas.getContext('2d');
-    ctx.clearRect(0, 0, editCanvas.width, editCanvas.height);
-    ctx.save();
-    ctx.imageSmoothingEnabled = true;
+function syncToolbar() {
+    const { mode, brushSize, colorTolerance, contiguous } = state.object.eraser;
+    ui.modeButtons.querySelectorAll('button').forEach((btn) => {
+        const isActive = btn.dataset.mode === mode;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
+    });
+    ui.brushSize(brushSize);
+    ui.tolerance(colorTolerance);
+    ui.contiguous.checked = contiguous;
+    ui.brushControl.classList.toggle('hidden', !isBrushMode());
+    ui.toleranceControl.classList.toggle('hidden', mode !== 'color');
+    ui.cropControl.classList.toggle('hidden', mode !== 'crop');
+    ui.brushKeys.classList.toggle('hidden', !isBrushMode());
+    syncCropRatios();
+
+    const text = translations[state.language] || translations.en;
+    for (const [el, key] of [[ui.title, MODE_TEXT[mode].title], [ui.hint, MODE_TEXT[mode].hint]]) {
+        el.dataset.translateKey = key;
+        el.textContent = text[key];
+    }
+    syncCursor();
+    syncActions();
+}
+
+function syncActions() {
+    const isCropped = !isFullRect(session.crop, session.w, session.h);
+    ui.undo.disabled = !session.history.canUndo;
+    ui.redo.disabled = !session.history.canRedo;
+    ui.reset.disabled = !session.hasMask && !isCropped;
+    ui.cropReset.disabled = !isCropped;
+}
+
+function syncCropRatios() {
+    ui.cropRatios.querySelectorAll('button').forEach((btn) => {
+        const isActive = btn.dataset.ratio === session.ratio;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
+    });
+}
+
+function syncCursor(cropHit = null) {
+    let cursor = isBrushMode() ? 'none' : 'crosshair';
+    if (session.gesture?.type === 'pan') cursor = 'grabbing';
+    else if (session.isSpaceDown) cursor = 'grab';
+    else if (cropHit) cursor = CROP_CURSORS[cropHit];
+    ui.canvas.style.cursor = cursor;
+}
+
+function setSpaceDown(isDown) {
+    if (!session || session.isSpaceDown === isDown) return;
+    session.isSpaceDown = isDown;
+    syncCursor();
+    scheduleRender();
+}
+
+function isBrushMode() {
+    return state.object.eraser.mode === 'brush' || state.object.eraser.mode === 'restore';
+}
+
+function handleKeydown(e) {
+    if (!session || session.isConfirming) return;
+    if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelAndClose();
+        return;
+    }
+    if (e.target instanceof HTMLInputElement && e.target.type === 'number') return;
+
+    const key = e.key.toLowerCase();
+    if (e.ctrlKey || e.metaKey) {
+        if (key === 'z' || key === 'y') {
+            e.preventDefault();
+            if (key === 'y' || e.shiftKey) redo();
+            else undo();
+        }
+    } else if (isBrushMode() && (key === '[' || key === ']')) {
+        ui.brushSize(state.object.eraser.brushSize + (key === ']' ? BRUSH_KEY_STEP : -BRUSH_KEY_STEP));
+        previewBrushSize();
+    } else if (key === '+' || key === '=') {
+        zoomBy(ZOOM_STEP);
+    } else if (key === '-') {
+        zoomBy(1 / ZOOM_STEP);
+    } else if (key === '0') {
+        resetView();
+    } else if (key === ' ' && !e.target.closest?.('button, input')) {
+        e.preventDefault();
+        setSpaceDown(true);
+    }
+}
+
+// ---------------------------------------------------------------- history
+
+// History entries hold the values to put back: { crop } and/or
+// { x, y, pixels, hasMask, cost } for a region of the mask.
+function swapHistoryEntry(entry) {
+    const inverse = {};
+    if (entry.crop) {
+        inverse.crop = session.crop;
+        session.crop = entry.crop;
+    }
+    if (entry.pixels) {
+        const { x, y, pixels, hasMask } = entry;
+        Object.assign(inverse, copyMaskRegion(session.mask, { x, y, w: pixels.width, h: pixels.height }));
+        session.maskCtx.clearRect(x, y, pixels.width, pixels.height);
+        session.maskCtx.drawImage(pixels, x, y);
+        session.hasMask = hasMask;
+    }
+    return inverse;
+}
+
+function copyMaskRegion(from, { x, y, w, h }) {
+    const pixels = createCanvas(w, h);
+    pixels.getContext('2d').drawImage(from, x, y, w, h, 0, 0, w, h);
+    return { x, y, pixels, hasMask: session.hasMask, cost: w * h };
+}
+
+function undo() {
+    if (!session || session.gesture) return;
+    if (session.history.undo()) afterEdit();
+}
+
+function redo() {
+    if (!session || session.gesture) return;
+    if (session.history.redo()) afterEdit();
+}
+
+function afterEdit() {
+    syncActions();
+    scheduleRender();
+}
+
+function resetAll() {
+    if (!session) return;
+    endGesture();
+    const { w, h, mask, maskCtx, history } = session;
+    history.push({ crop: session.crop, ...copyMaskRegion(mask, { x: 0, y: 0, w, h }) });
+    maskCtx.clearRect(0, 0, w, h);
+    session.hasMask = false;
+    session.crop = { x: 0, y: 0, w, h };
+    afterEdit();
+}
+
+function resetCrop() {
+    if (!session) return;
+    endGesture();
+    session.ratio = 'free';
+    session.history.push({ crop: session.crop });
+    session.crop = { x: 0, y: 0, w: session.w, h: session.h };
+    syncCropRatios();
+    afterEdit();
+}
+
+function getRatio() {
+    if (session.ratio === 'free') return null;
+    const [w, h] = session.ratio.split('/').map(Number);
+    return w / h;
+}
+
+function setCropRatio(value) {
+    if (!session) return;
+    endGesture();
+    session.ratio = value;
+    const ratio = getRatio();
+    if (ratio) {
+        const { w, h, crop } = session;
+        session.crop = toWholePixels(ratioRect(crop, ratio, w, h));
+        if (!rectsEqual(session.crop, crop)) session.history.push({ crop });
+    }
+    syncCropRatios();
+    afterEdit();
+}
+
+// ---------------------------------------------------------------- viewport
+
+// Crop mode shows the whole image, the other modes only the part that is kept.
+// Returns the visible image rect and its placement on the canvas in CSS pixels.
+function getView() {
+    const rect = state.object.eraser.mode === 'crop'
+        ? { x: 0, y: 0, w: session.w, h: session.h }
+        : session.crop;
+    const cssW = ui.canvas.clientWidth;
+    const cssH = ui.canvas.clientHeight;
+    const fit = Math.min((cssW - VIEW_MARGIN * 2) / rect.w, (cssH - VIEW_MARGIN * 2) / rect.h);
+    if (!(fit > 0)) return null;
+
+    const { view } = session;
+    const scale = fit * view.zoom;
+    // The image can be panned up to its edges, never out of sight.
+    const limitX = Math.max(0, (rect.w * scale - cssW) / 2 + VIEW_MARGIN);
+    const limitY = Math.max(0, (rect.h * scale - cssH) / 2 + VIEW_MARGIN);
+    view.panX = clamp(view.panX, -limitX, limitX);
+    view.panY = clamp(view.panY, -limitY, limitY);
+    return {
+        rect, scale, cssW, cssH,
+        x: (cssW - rect.w * scale) / 2 + view.panX,
+        y: (cssH - rect.h * scale) / 2 + view.panY
+    };
+}
+
+// Zoom while keeping the image point below (x, y) in place.
+function zoomBy(factor, x = ui.canvas.clientWidth / 2, y = ui.canvas.clientHeight / 2) {
+    if (!session) return;
+    const { view } = session;
+    const zoom = clamp(view.zoom * factor, 1, MAX_ZOOM);
+    const ratio = zoom / view.zoom;
+    const fromCenterX = x - ui.canvas.clientWidth / 2;
+    const fromCenterY = y - ui.canvas.clientHeight / 2;
+    view.panX = fromCenterX - (fromCenterX - view.panX) * ratio;
+    view.panY = fromCenterY - (fromCenterY - view.panY) * ratio;
+    view.zoom = zoom;
+    scheduleRender();
+}
+
+function panBy(dx, dy) {
+    session.view.panX += dx;
+    session.view.panY += dy;
+    scheduleRender();
+}
+
+function resetView() {
+    if (!session) return;
+    session.view = { zoom: 1, panX: 0, panY: 0 };
+    scheduleRender();
+}
+
+function toImagePoint(view, e) {
+    const bounds = ui.canvas.getBoundingClientRect();
+    return {
+        x: view.rect.x + (e.clientX - bounds.left - view.x) / view.scale,
+        y: view.rect.y + (e.clientY - bounds.top - view.y) / view.scale
+    };
+}
+
+function scheduleRender() {
+    if (!session || session.frame) return;
+    session.frame = requestAnimationFrame(() => {
+        session.frame = 0;
+        render();
+    });
+}
+
+function render() {
+    const view = getView();
+    if (!view) return;
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.round(view.cssW * dpr);
+    const height = Math.round(view.cssH * dpr);
+    const { canvas } = ui;
+    if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+    }
+
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, view.cssW, view.cssH);
     ctx.imageSmoothingQuality = 'high';
-    const cr = getContentRect();
-    ctx.drawImage(
-        imgElement,
-        cr.x, cr.y, cr.w, cr.h,
-        view.offsetX, view.offsetY,
-        cr.w * view.scale, cr.h * view.scale
-    );
+
+    const { rect } = view;
+    const target = [view.x, view.y, rect.w * view.scale, rect.h * view.scale];
+    ctx.drawImage(session.source, rect.x, rect.y, rect.w, rect.h, ...target);
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.drawImage(session.mask, rect.x, rect.y, rect.w, rect.h, ...target);
+    drawCheckerboard(ctx, target);
+    ctx.globalCompositeOperation = 'source-over';
+
+    if (state.object.eraser.mode === 'crop') {
+        drawCropFrame(ctx, view);
+        const { crop, w, h, originalSize } = session;
+        ui.cropSize.textContent =
+            `${Math.round((crop.w / w) * originalSize.w)} × ${Math.round((crop.h / h) * originalSize.h)} px`;
+    } else if (isBrushMode() && !session.isSpaceDown) {
+        const at = session.pointer || (session.brushPreviewTimer && { x: view.cssW / 2, y: view.cssH / 2 });
+        if (at) drawBrushCursor(ctx, at);
+    }
+
+    const { zoom } = session.view;
+    ui.zoomFit.textContent = `${Math.round(zoom * 100)}%`;
+    ui.zoomOut.disabled = zoom <= 1;
+    ui.zoomIn.disabled = zoom >= MAX_ZOOM;
+}
+
+// Transparency pattern behind the image only, so its bounds stay readable.
+function drawCheckerboard(ctx, [x, y, w, h]) {
+    if (!ui.checkerboard) {
+        const cell = 8;
+        const tile = createCanvas(cell * 2, cell * 2);
+        const tileCtx = tile.getContext('2d');
+        tileCtx.fillStyle = '#334155';
+        tileCtx.fillRect(0, 0, cell * 2, cell * 2);
+        tileCtx.fillStyle = '#475569';
+        tileCtx.fillRect(0, 0, cell, cell);
+        tileCtx.fillRect(cell, cell, cell, cell);
+        ui.checkerboard = ctx.createPattern(tile, 'repeat');
+    }
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.translate(x, y);
+    ctx.fillStyle = ui.checkerboard;
+    ctx.fillRect(0, 0, w, h);
     ctx.restore();
+}
 
-    if (cursorVisible && cursorSX >= 0 && cursorSY >= 0 && state.object.eraser.mode !== 'crop') {
-        const isBrush = state.object.eraser.mode === 'brush';
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(cursorSX, cursorSY, isBrush ? state.object.eraser.brushSize : 5, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-        ctx.lineWidth = 2;
-        if (isBrush) ctx.setLineDash([6, 4]);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(cursorSX, cursorSY, isBrush ? state.object.eraser.brushSize : 5, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.restore();
-    }
+function drawCropFrame(ctx, view) {
+    const { crop } = session;
+    const x = view.x + crop.x * view.scale;
+    const y = view.y + crop.y * view.scale;
+    const w = crop.w * view.scale;
+    const h = crop.h * view.scale;
 
-    if (state.object.eraser.mode === 'crop' && pendingCrop) {
-        const r = cropToScreen(pendingCrop);
-        ctx.save();
+    ctx.beginPath();
+    ctx.rect(view.x, view.y, view.rect.w * view.scale, view.rect.h * view.scale);
+    ctx.rect(x, y, w, h);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
+    ctx.fill('evenodd');
+
+    // Thirds help composing, but only while the frame is being changed.
+    if (session.gesture?.type === 'crop') {
         ctx.beginPath();
-        ctx.rect(0, 0, editCanvas.width, editCanvas.height);
-        ctx.rect(r.x, r.y, r.w, r.h);
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-        ctx.fill('evenodd');
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(r.x, r.y, r.w, r.h);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
-        ctx.lineWidth = 1;
         for (let i = 1; i < 3; i++) {
-            ctx.beginPath();
-            ctx.moveTo(r.x + (r.w * i) / 3, r.y);
-            ctx.lineTo(r.x + (r.w * i) / 3, r.y + r.h);
-            ctx.moveTo(r.x, r.y + (r.h * i) / 3);
-            ctx.lineTo(r.x + r.w, r.y + (r.h * i) / 3);
-            ctx.stroke();
+            ctx.moveTo(x + (w * i) / 3, y);
+            ctx.lineTo(x + (w * i) / 3, y + h);
+            ctx.moveTo(x, y + (h * i) / 3);
+            ctx.lineTo(x + w, y + (h * i) / 3);
         }
-        const hs = 7;
-        ctx.fillStyle = '#fff';
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
-        const corners = [
-            [r.x, r.y], [r.x + r.w, r.y],
-            [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]
-        ];
-        for (const [px, py] of corners) {
-            ctx.beginPath();
-            ctx.rect(px - hs / 2, py - hs / 2, hs, hs);
-            ctx.fill();
-            ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - 0.5, y - 0.5, w + 1, h + 1);
+
+    // Corner brackets and edge bars sit outside the frame, clear of the image.
+    const arm = Math.min(20, w / 3, h / 3);
+    const o = 2;
+    ctx.beginPath();
+    for (const [cx, cy, sx, sy] of [
+        [x - o, y - o, 1, 1], [x + w + o, y - o, -1, 1],
+        [x - o, y + h + o, 1, -1], [x + w + o, y + h + o, -1, -1]
+    ]) {
+        ctx.moveTo(cx + arm * sx, cy);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx, cy + arm * sy);
+    }
+    for (const [cx, cy, bx, by] of [
+        [x + w / 2, y - o, arm / 2, 0], [x + w / 2, y + h + o, arm / 2, 0],
+        [x - o, y + h / 2, 0, arm / 2], [x + w + o, y + h / 2, 0, arm / 2]
+    ]) {
+        ctx.moveTo(cx - bx, cy - by);
+        ctx.lineTo(cx + bx, cy + by);
+    }
+    ctx.lineCap = 'square';
+    ctx.strokeStyle = 'rgba(15, 23, 42, 0.8)';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+}
+
+function drawBrushCursor(ctx, { x, y }) {
+    ctx.beginPath();
+    ctx.arc(x, y, state.object.eraser.brushSize, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+}
+
+// ---------------------------------------------------------------- gestures
+
+function bindCanvasEvents() {
+    const { canvas } = ui;
+
+    canvas.addEventListener('pointerdown', (e) => {
+        if (!session) return;
+        const view = getView();
+        if (!view) return;
+        if (e.pointerType === 'touch') {
+            session.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (session.touches.size === 2) startPinch();
         }
-        ctx.restore();
-    }
-}
-
-function eventToCanvasPx(e) {
-    const rect = editCanvas.getBoundingClientRect();
-    return {
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top
-    };
-}
-
-function screenToImage(sx, sy) {
-    const imgElement = state.object.image.element;
-    if (!imgElement || view.scale <= 0) return null;
-    const cr = getContentRect();
-    return {
-        x: cr.x + (sx - view.offsetX) / view.scale,
-        y: cr.y + (sy - view.offsetY) / view.scale
-    };
-}
-
-function normalizeCrop(x, y, w, h) {
-    if (w < 0) { x += w; w = -w; }
-    if (h < 0) { y += h; h = -h; }
-    return { x, y, w, h };
-}
-
-function clampToContent(rect) {
-    const cr = getContentRect();
-    const cx = Math.max(cr.x, Math.min(cr.x + cr.w, rect.x));
-    const cy = Math.max(cr.y, Math.min(cr.y + cr.h, rect.y));
-    const ex = Math.max(cr.x, Math.min(cr.x + cr.w, rect.x + rect.w));
-    const ey = Math.max(cr.y, Math.min(cr.y + cr.h, rect.y + rect.h));
-    return { x: cx, y: cy, w: Math.max(0, ex - cx), h: Math.max(0, ey - cy) };
-}
-
-function clampCropRect(rect) {
-    const clamped = clampToContent(normalizeCrop(rect.x, rect.y, rect.w, rect.h));
-    if (!clamped || clamped.w < CROP_MIN_PX || clamped.h < CROP_MIN_PX) return null;
-    return clamped;
-}
-
-// Clip an image-space segment to the content rect (Liang-Barsky).
-// Returns the visible [q0, q1] portion, or null when fully outside.
-function clipSegmentToContent(p0, p1) {
-    const cr = getContentRect();
-    let t0 = 0;
-    let t1 = 1;
-    const dx = p1.x - p0.x;
-    const dy = p1.y - p0.y;
-    const edges = [
-        [-dx, p0.x - cr.x],
-        [dx, cr.x + cr.w - p0.x],
-        [-dy, p0.y - cr.y],
-        [dy, cr.y + cr.h - p0.y]
-    ];
-    for (const [p, q] of edges) {
-        if (p === 0) {
-            if (q < 0) return null;
-        } else {
-            const t = q / p;
-            if (p < 0) {
-                if (t > t1) return null;
-                if (t > t0) t0 = t;
-            } else {
-                if (t < t0) return null;
-                if (t < t1) t1 = t;
-            }
-        }
-    }
-    if (t0 > t1) return null;
-    return [
-        { x: p0.x + dx * t0, y: p0.y + dy * t0 },
-        { x: p0.x + dx * t1, y: p0.y + dy * t1 }
-    ];
-}
-
-function cropToScreen(rect) {
-    const cr = getContentRect();
-    return {
-        x: view.offsetX + (rect.x - cr.x) * view.scale,
-        y: view.offsetY + (rect.y - cr.y) * view.scale,
-        w: rect.w * view.scale,
-        h: rect.h * view.scale
-    };
-}
-
-function hitCropHandle(sx, sy) {
-    if (!pendingCrop) return null;
-    const r = cropToScreen(pendingCrop);
-    const pts = {
-        nw: [r.x, r.y], ne: [r.x + r.w, r.y],
-        sw: [r.x, r.y + r.h], se: [r.x + r.w, r.y + r.h],
-        n: [r.x + r.w / 2, r.y], s: [r.x + r.w / 2, r.y + r.h],
-        w: [r.x, r.y + r.h / 2], e: [r.x + r.w, r.y + r.h / 2]
-    };
-    for (const key of ['nw', 'ne', 'sw', 'se', 'n', 's', 'w', 'e']) {
-        const [px, py] = pts[key];
-        if (Math.abs(sx - px) <= CROP_HANDLE_PX && Math.abs(sy - py) <= CROP_HANDLE_PX) return key;
-    }
-    if (sx >= r.x && sx <= r.x + r.w && sy >= r.y && sy <= r.y + r.h) return 'move';
-    return null;
-}
-
-const CROP_CURSOR = {
-    nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize',
-    n: 'ns-resize', s: 'ns-resize', w: 'ew-resize', e: 'ew-resize', move: 'move'
-};
-
-function commitCrop() {
-    const imgElement = state.object.image.element;
-    if (!imgElement || !pendingCrop) return false;
-    const r = clampCropRect(pendingCrop);
-    pendingCrop = null;
-    cropDrag = null;
-    if (!r) {
-        syncCropApplyBtn();
-        return false;
-    }
-    const sx = Math.round(r.x);
-    const sy = Math.round(r.y);
-    const sw = Math.round(r.w);
-    const sh = Math.round(r.h);
-    if (sw < CROP_MIN_PX || sh < CROP_MIN_PX) {
-        syncCropApplyBtn();
-        return false;
-    }
-    const tempCanvas = document.createElement('canvas');
-    tempCanvas.width = sw;
-    tempCanvas.height = sh;
-    tempCanvas.getContext('2d').drawImage(imgElement, sx, sy, sw, sh, 0, 0, sw, sh);
-
-    const base = state.object.image.cropFrac || { fx: 0, fy: 0, fw: 1, fh: 1 };
-    state.object.image.cropFrac = {
-        fx: base.fx + (sx / imgElement.width) * base.fw,
-        fy: base.fy + (sy / imgElement.height) * base.fh,
-        fw: (sw / imgElement.width) * base.fw,
-        fh: (sh / imgElement.height) * base.fh
-    };
-
-    const padX = Math.round(sw * 0.25);
-    const padY = Math.round(sh * 0.25);
-    const paddedCanvas = document.createElement('canvas');
-    paddedCanvas.width = sw + padX * 2;
-    paddedCanvas.height = sh + padY * 2;
-    paddedCanvas.getContext('2d').drawImage(tempCanvas, padX, padY);
-
-    state.object.image.element = paddedCanvas;
-    state.object.eraser.dirty = true;
-    syncCropApplyBtn();
-    return true;
-}
-
-function applyEditBrushStroke(coords, prev) {
-    const imgElement = state.object.image.element;
-    if (!imgElement) return;
-    if (!coords || !Number.isFinite(coords.x) || !Number.isFinite(coords.y)) return;
-    if (view.scale <= 0) return;
-
-    const radius = state.object.eraser.brushSize / view.scale;
-    const out = brushErase(
-        imgElement,
-        coords.x, coords.y,
-        prev ? prev.x : null, prev ? prev.y : null,
-        radius
-    );
-    if (!out) return;
-
-    state.object.image.element = out;
-    state.object.eraser.dirty = true;
-}
-
-function pickEditColorAndErase(coords) {
-    const imgElement = state.object.image.element;
-    if (!imgElement) return;
-    if (!coords || !Number.isFinite(coords.x) || !Number.isFinite(coords.y)) return;
-
-    const out = colorErase(imgElement, coords.x, coords.y, state.object.eraser.colorTolerance);
-    if (!out) return;
-
-    state.object.image.element = out;
-    state.object.eraser.dirty = true;
-}
-
-function bindEditCanvasEvents() {
-    if (!editCanvas) return;
-
-    editCanvas.addEventListener('pointerdown', (e) => {
-        if (!editOpen) return;
+        const isPan = e.button === 1 || (e.button === 0 && session.isSpaceDown);
+        if (session.gesture || !e.isPrimary || (e.button !== 0 && !isPan)) return;
         e.preventDefault();
-        try { editCanvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
-        const pos = eventToCanvasPx(e);
-        cursorSX = pos.x;
-        cursorSY = pos.y;
-        cursorVisible = true;
-        const coords = screenToImage(pos.x, pos.y);
-        if (!coords) return;
-        const mode = state.object.eraser.mode;
-        if (mode === 'crop') {
-            const cr = getContentRect();
-            const ax = Math.max(cr.x, Math.min(cr.x + cr.w, coords.x));
-            const ay = Math.max(cr.y, Math.min(cr.y + cr.h, coords.y));
-            const hit = hitCropHandle(pos.x, pos.y);
-            if (hit === 'move') {
-                cropDrag = { type: 'move', startIX: coords.x, startIY: coords.y, startRect: { ...pendingCrop } };
-            } else if (hit) {
-                cropDrag = { type: 'resize', handle: hit, startIX: coords.x, startIY: coords.y, startRect: { ...pendingCrop } };
-            } else {
-                cropDrag = { type: 'new', anchorIX: ax, anchorIY: ay };
-                pendingCrop = null;
-            }
-            drawEditCanvas();
-            return;
-        }
-        if (mode === 'brush') {
-            // Track the stroke even when it starts outside the image so a
-            // slide-in from the checkerboard area starts erasing on entry.
-            dragging = true;
-            lastIX = coords.x;
-            lastIY = coords.y;
-            if (inContentRect(coords)) applyEditBrushStroke(coords, null);
-        } else {
-            if (!inContentRect(coords)) {
-                drawEditCanvas();
-                return;
-            }
-            pickEditColorAndErase(coords);
-            dragging = false;
-        }
-        drawEditCanvas();
+        ui.panel.focus({ preventScroll: true });
+        canvas.setPointerCapture(e.pointerId);
+        trackPointer(e);
+
+        const point = toImagePoint(view, e);
+        const { mode } = state.object.eraser;
+        if (isPan) startPan(e);
+        else if (mode === 'crop') startCrop(view, point, e);
+        else if (mode === 'color') startPick(e);
+        else startStroke(view, point, e);
+        scheduleRender();
     });
 
-    editCanvas.addEventListener('pointermove', (e) => {
-        if (!editOpen) return;
-        const pos = eventToCanvasPx(e);
-        cursorSX = pos.x;
-        cursorSY = pos.y;
-        cursorVisible = true;
-        const mode = state.object.eraser.mode;
-        if (mode === 'crop') {
-            if (cropDrag) {
-                const coords = screenToImage(pos.x, pos.y);
-                if (coords && updateCropDrag(coords)) syncCropApplyBtn();
-            } else {
-                const hit = hitCropHandle(pos.x, pos.y);
-                editCanvas.style.cursor = hit ? (CROP_CURSOR[hit] || 'move') : 'crosshair';
-            }
-            drawEditCanvas();
-            return;
+    canvas.addEventListener('pointermove', (e) => {
+        if (!session) return;
+        const view = getView();
+        if (!view) return;
+        if (session.touches.has(e.pointerId)) {
+            const previous = getPinch();
+            session.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (session.gesture?.type === 'pinch') updatePinch(previous);
         }
-        if (dragging && mode === 'brush') {
-            const coords = screenToImage(pos.x, pos.y);
-            if (coords) {
-                if (lastIX !== null && lastIY !== null) {
-                    const clipped = clipSegmentToContent(
-                        { x: lastIX, y: lastIY }, coords
-                    );
-                    if (clipped) applyEditBrushStroke(clipped[1], clipped[0]);
-                } else if (inContentRect(coords)) {
-                    applyEditBrushStroke(coords, null);
-                }
-                lastIX = coords.x;
-                lastIY = coords.y;
+
+        const { gesture } = session;
+        if (gesture?.pointerId === e.pointerId) {
+            if (gesture.type === 'stroke') {
+                const events = e.getCoalescedEvents?.() ?? [];
+                (events.length > 0 ? events : [e]).forEach((ev) => extendStroke(toImagePoint(view, ev)));
+            } else if (gesture.type === 'crop') {
+                updateCrop(toImagePoint(view, e));
+            } else if (gesture.type === 'pan') {
+                panBy(e.clientX - gesture.x, e.clientY - gesture.y);
+                gesture.x = e.clientX;
+                gesture.y = e.clientY;
             }
+        } else if (!gesture && state.object.eraser.mode === 'crop') {
+            syncCursor(getCropHit(view, toImagePoint(view, e), e));
         }
-        drawEditCanvas();
+        if (gesture?.type !== 'pinch') trackPointer(e);
+        scheduleRender();
     });
 
-    const endStroke = () => {
-        dragging = false;
-        clearStroke();
-        if (cropDrag) {
-            cropDrag = null;
-            syncCropApplyBtn();
+    const release = (e, isCancelled) => {
+        if (!session) return;
+        const { gesture } = session;
+        session.touches.delete(e.pointerId);
+        if (gesture?.type === 'pinch') {
+            session.gesture = null;
+        } else if (gesture?.pointerId === e.pointerId) {
+            if (isCancelled) cancelGesture();
+            else endGesture(e);
         }
+        // Touch has no hovering pointer, so drop the ring with the finger.
+        if (e.pointerType === 'touch') session.pointer = null;
+        scheduleRender();
     };
-    editCanvas.addEventListener('pointerup', endStroke);
-    editCanvas.addEventListener('pointercancel', endStroke);
-    editCanvas.addEventListener('pointerleave', () => {
-        cursorVisible = false;
-        if (dragging) {
-            dragging = false;
-            clearStroke();
-        }
-        cropDrag = null;
-        if (editOpen) drawEditCanvas();
+    canvas.addEventListener('pointerup', (e) => release(e, false));
+    canvas.addEventListener('pointercancel', (e) => release(e, true));
+    canvas.addEventListener('pointerleave', () => {
+        if (!session || session.gesture) return;
+        session.pointer = null;
+        scheduleRender();
     });
-    editCanvas.addEventListener('dblclick', (e) => {
-        if (!editOpen || state.object.eraser.mode !== 'crop' || !pendingCrop) return;
+
+    canvas.addEventListener('wheel', (e) => {
+        if (!session) return;
         e.preventDefault();
-        if (commitCrop()) {
-            refreshEditToolbar();
-            drawEditCanvas();
-        }
-    });
+        if (session.gesture) return;
+        const bounds = canvas.getBoundingClientRect();
+        const delta = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? e.deltaY * 16 : e.deltaY;
+        // Trackpad pinches arrive as small ctrl+wheel steps.
+        const speed = e.ctrlKey ? 0.01 : 0.0015;
+        zoomBy(Math.exp(-delta * speed), e.clientX - bounds.left, e.clientY - bounds.top);
+    }, { passive: false });
 }
 
-function updateCropDrag(coords) {
-    if (!cropDrag) return false;
-    const imgElement = state.object.image.element;
-    if (!imgElement) return false;
-    if (cropDrag.type === 'new') {
-        pendingCrop = clampToContent(normalizeCrop(
-            cropDrag.anchorIX, cropDrag.anchorIY,
-            coords.x - cropDrag.anchorIX, coords.y - cropDrag.anchorIY
-        ));
-        return true;
+function trackPointer(e) {
+    const bounds = ui.canvas.getBoundingClientRect();
+    session.pointer = { x: e.clientX - bounds.left, y: e.clientY - bounds.top };
+}
+
+function endGesture(event = null) {
+    const { gesture } = session;
+    if (!gesture) return;
+    session.gesture = null;
+    if (gesture.type === 'stroke') commitStroke(gesture);
+    else if (gesture.type === 'crop') commitCrop(gesture);
+    else if (gesture.type === 'pick' && event) commitPick(gesture, event);
+    syncCursor();
+    afterEdit();
+}
+
+// Undo what the running gesture did so far, without adding a history step.
+function cancelGesture() {
+    const { gesture, maskCtx, strokeBackup } = session;
+    session.gesture = null;
+    if (gesture?.type === 'stroke') {
+        maskCtx.save();
+        maskCtx.globalCompositeOperation = 'copy';
+        maskCtx.drawImage(strokeBackup, 0, 0);
+        maskCtx.restore();
+    } else if (gesture?.type === 'crop') {
+        session.crop = gesture.initial;
     }
-    const s = cropDrag.startRect;
-    const dx = coords.x - cropDrag.startIX;
-    const dy = coords.y - cropDrag.startIY;
-    if (cropDrag.type === 'move') {
-        const cr = getContentRect();
-        const nx = Math.max(cr.x, Math.min(cr.x + cr.w - s.w, s.x + dx));
-        const ny = Math.max(cr.y, Math.min(cr.y + cr.h - s.h, s.y + dy));
-        pendingCrop = { x: nx, y: ny, w: s.w, h: s.h };
-        return true;
+    syncCursor();
+    afterEdit();
+}
+
+// A second finger turns whatever the first one started into zooming.
+function startPinch() {
+    cancelGesture();
+    session.gesture = { type: 'pinch' };
+    session.pointer = null;
+}
+
+function getPinch() {
+    if (session.touches.size < 2) return null;
+    const [a, b] = session.touches.values();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+}
+
+function updatePinch(previous) {
+    const current = getPinch();
+    if (!previous || !current) return;
+    const bounds = ui.canvas.getBoundingClientRect();
+    panBy(current.x - previous.x, current.y - previous.y);
+    zoomBy(current.distance / previous.distance, current.x - bounds.left, current.y - bounds.top);
+}
+
+function startPan(e) {
+    session.gesture = { type: 'pan', pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    syncCursor();
+}
+
+// Colors are picked on release, so starting a pinch does not erase anything.
+function startPick(e) {
+    session.gesture = { type: 'pick', pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+}
+
+function commitPick({ x, y }, e) {
+    const view = getView();
+    if (view && Math.hypot(e.clientX - x, e.clientY - y) <= TAP_SLOP) eraseColorAt(toImagePoint(view, e));
+}
+
+function startStroke(view, point, e) {
+    // Reused between strokes; restoring from it is what undo stores.
+    const { w, h, mask } = session;
+    session.strokeBackup ??= createCanvas(w, h);
+    const backupCtx = session.strokeBackup.getContext('2d');
+    backupCtx.globalCompositeOperation = 'copy';
+    backupCtx.drawImage(mask, 0, 0);
+
+    session.gesture = {
+        type: 'stroke',
+        pointerId: e.pointerId,
+        radius: state.object.eraser.brushSize / view.scale,
+        restore: state.object.eraser.mode === 'restore',
+        clip: view.rect,
+        last: null,
+        minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity
+    };
+    extendStroke(point);
+}
+
+function extendStroke(point) {
+    const { gesture, maskCtx } = session;
+    const { radius, clip, last } = gesture;
+    maskCtx.save();
+    maskCtx.beginPath();
+    maskCtx.rect(clip.x, clip.y, clip.w, clip.h);
+    maskCtx.clip();
+    maskCtx.globalCompositeOperation = gesture.restore ? 'destination-out' : 'source-over';
+    maskCtx.beginPath();
+    if (last) {
+        maskCtx.lineWidth = radius * 2;
+        maskCtx.lineCap = 'round';
+        maskCtx.moveTo(last.x, last.y);
+        maskCtx.lineTo(point.x, point.y);
+        maskCtx.stroke();
+    } else {
+        maskCtx.arc(point.x, point.y, radius, 0, Math.PI * 2);
+        maskCtx.fill();
     }
-    let { x, y, w, h } = s;
-    const handle = cropDrag.handle;
-    if (handle.includes('e')) w = s.w + dx;
-    if (handle.includes('s')) h = s.h + dy;
-    if (handle.includes('w')) { x = s.x + dx; w = s.w - dx; }
-    if (handle.includes('n')) { y = s.y + dy; h = s.h - dy; }
-    pendingCrop = clampToContent(normalizeCrop(x, y, w, h));
-    return true;
+    maskCtx.restore();
+
+    gesture.last = point;
+    gesture.minX = Math.min(gesture.minX, point.x);
+    gesture.minY = Math.min(gesture.minY, point.y);
+    gesture.maxX = Math.max(gesture.maxX, point.x);
+    gesture.maxY = Math.max(gesture.maxY, point.y);
+}
+
+function commitStroke({ radius, restore, clip, minX, minY, maxX, maxY }) {
+    const reach = radius + 2;
+    const x = Math.floor(Math.max(clip.x, minX - reach));
+    const y = Math.floor(Math.max(clip.y, minY - reach));
+    const w = Math.ceil(Math.min(clip.x + clip.w, maxX + reach)) - x;
+    const h = Math.ceil(Math.min(clip.y + clip.h, maxY + reach)) - y;
+    // Nothing was painted: the stroke stayed outside the image, or there was
+    // nothing to restore.
+    if (w <= 0 || h <= 0 || (restore && !session.hasMask)) return;
+    session.history.push(copyMaskRegion(session.strokeBackup, { x, y, w, h }));
+    session.hasMask = true;
+}
+
+function eraseColorAt(point) {
+    const { w, h, source, mask, maskCtx, crop } = session;
+    const inCrop = point.x >= crop.x && point.x < crop.x + crop.w &&
+        point.y >= crop.y && point.y < crop.y + crop.h;
+    if (!inCrop) return;
+    const isErased = maskCtx.getImageData(Math.floor(point.x), Math.floor(point.y), 1, 1).data[3] > 127;
+    if (isErased) return;
+
+    session.sourcePixels ??= source.getContext('2d').getImageData(0, 0, w, h);
+    const { colorTolerance, contiguous } = state.object.eraser;
+    const match = matchColor(session.sourcePixels, point.x, point.y, colorTolerance, contiguous);
+    if (!match) return;
+
+    const { strength, bounds } = match;
+    const erased = new ImageData(bounds.w, bounds.h);
+    for (let row = 0, out = 3; row < bounds.h; row++) {
+        let i = (bounds.y + row) * w + bounds.x;
+        for (let col = 0; col < bounds.w; col++, i++, out += 4) erased.data[out] = strength[i];
+    }
+    const layer = createCanvas(bounds.w, bounds.h);
+    layer.getContext('2d').putImageData(erased, 0, 0);
+
+    session.history.push(copyMaskRegion(mask, bounds));
+    maskCtx.drawImage(layer, bounds.x, bounds.y);
+    session.hasMask = true;
+    afterEdit();
+}
+
+function getCropHit(view, point, e) {
+    const reach = (e.pointerType === 'touch' ? HANDLE_REACH.touch : HANDLE_REACH.mouse) / view.scale;
+    const hit = hitTestRect(session.crop, point.x, point.y, reach);
+    // An uncropped image has no room to move, so dragging it draws a new area.
+    return hit === 'move' && isFullRect(session.crop, session.w, session.h) ? null : hit;
+}
+
+function startCrop(view, point, e) {
+    session.gesture = {
+        type: 'crop',
+        pointerId: e.pointerId,
+        hit: getCropHit(view, point, e),
+        origin: point,
+        initial: session.crop
+    };
+}
+
+function updateCrop(point) {
+    const { w, h, gesture } = session;
+    const { hit, origin, initial } = gesture;
+    const dx = point.x - origin.x;
+    const dy = point.y - origin.y;
+    if (hit === 'move') session.crop = moveRect(initial, dx, dy, w, h);
+    else if (!hit) session.crop = rectFromPoints(origin, point, w, h, getRatio());
+    else if (getRatio()) session.crop = resizeRectWithRatio(initial, hit, dx, dy, w, h, CROP_MIN_SIZE, getRatio());
+    else session.crop = resizeRect(initial, hit, dx, dy, w, h, CROP_MIN_SIZE);
+}
+
+function commitCrop({ hit, initial }) {
+    const { w, h } = session;
+    // A click or a sliver is not a meaningful new area.
+    const isTooSmall = session.crop.w < Math.min(CROP_MIN_SIZE, w) || session.crop.h < Math.min(CROP_MIN_SIZE, h);
+    if (!hit && isTooSmall) session.crop = initial;
+    session.crop = toWholePixels(session.crop);
+    if (!rectsEqual(session.crop, initial)) session.history.push({ crop: initial });
+}
+
+// Whole pixels keep the mask and the image aligned after cropping.
+function toWholePixels(rect) {
+    const { w, h } = session;
+    return cropToPixels({ x: rect.x / w, y: rect.y / h, w: rect.w / w, h: rect.h / h }, w, h);
 }

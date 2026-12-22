@@ -330,18 +330,24 @@ input:checked+.toggle-slider:before {
     background-color: var(--border-color-light);
 }
 
-.eraser-reset-btn {
-    background: none;
-    border: none;
-    color: var(--text-muted);
+/* Shared by the side panel and the image editor */
+.edit-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     padding: 0.375rem;
-    margin-right: 0.5rem;
-    transition: color 0.2s, background-color 0.2s;
+    color: var(--text-muted);
+    transition: color 0.15s, background-color 0.15s;
 }
 
-.eraser-reset-btn:hover {
+.edit-icon-btn:hover:not(:disabled) {
     color: var(--text-primary);
     background-color: var(--border-color-light);
+}
+
+.edit-icon-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
 }
 
 .btn-group-toggle button {
@@ -376,57 +382,407 @@ input:checked+.toggle-slider:before {
     border-radius: 0;
 }
 
+/* Image editor: tools | canvas | options */
 #edit-mode-overlay {
     z-index: 1200;
+    padding: 1.5rem;
 }
 
-#edit-mode-overlay.hidden {
-    display: none;
+body.edit-mode-open #confirmation-popup {
+    z-index: 1300;
 }
 
 .edit-mode-panel {
-    max-height: 92vh;
+    display: grid;
+    grid-template:
+        "header header header" auto
+        "tools stage options" minmax(0, 1fr) / 5rem minmax(0, 1fr) 18rem;
+    width: 100%;
+    max-width: 84rem;
+    height: 100%;
+    max-height: 56rem;
+    background: var(--bg-panel);
+    border: 1px solid var(--border-color);
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6);
+    outline: none;
 }
 
-.edit-canvas-wrap {
+.edit-header {
+    grid-area: header;
     display: flex;
     align-items: center;
+    gap: 1rem;
+    padding: 0.75rem 1rem;
+    background: var(--bg-header);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.edit-title {
+    font-weight: 700;
+    color: var(--text-primary);
+}
+
+.edit-header-group {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.edit-header .edit-icon-btn {
+    width: 2.25rem;
+    height: 2.25rem;
+}
+
+.edit-divider {
+    width: 1px;
+    height: 1.25rem;
+    margin: 0 0.375rem;
+    background: var(--border-color-light);
+}
+
+.edit-btn {
+    height: 2.25rem;
+    padding: 0 1rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    transition: color 0.15s, background-color 0.15s;
+}
+
+.edit-btn:hover {
+    background-color: var(--border-color);
+}
+
+.edit-btn-primary {
+    color: #fff;
+    background-color: var(--accent-color);
+}
+
+.edit-btn-primary:hover {
+    background-color: var(--accent-color-hover);
+}
+
+.edit-text-btn {
+    padding: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    white-space: nowrap;
+    transition: color 0.15s, background-color 0.15s;
+}
+
+.edit-text-btn:hover:not(:disabled) {
+    color: var(--text-primary);
+    background-color: var(--border-color);
+}
+
+.edit-text-btn:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.edit-tools {
+    grid-area: tools;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border-color);
+}
+
+.edit-tool {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     justify-content: center;
-    min-height: 240px;
-    max-height: 56vh;
-    overflow: hidden;
-    background-color: #0f172a;
-    background-image:
-        linear-gradient(45deg, #1e293b 25%, transparent 25%, transparent 75%, #1e293b 75%),
-        linear-gradient(45deg, #1e293b 25%, transparent 25%, transparent 75%, #1e293b 75%);
-    background-size: 20px 20px;
-    background-position: 0 0, 10px 10px;
-    border: 1px solid var(--border-color);
+    gap: 0.375rem;
+    min-height: 4.25rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    box-shadow: inset 0 0 0 0 var(--accent-color);
+    transition: color 0.15s, background-color 0.15s;
+}
+
+.edit-tool:hover {
+    color: var(--text-primary);
+    background-color: rgba(148, 163, 184, 0.08);
+}
+
+.edit-tool.active {
+    color: var(--text-primary);
+    background-color: color-mix(in srgb, var(--accent-color) 18%, transparent);
+    box-shadow: inset 3px 0 0 0 var(--accent-color);
+}
+
+.edit-tool.active svg {
+    color: var(--accent-color);
+}
+
+.edit-stage {
+    --edit-zoom-height: 2.375rem;
+    grid-area: stage;
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    background: #0b1120;
 }
 
 #edit-canvas {
-    display: block;
-    max-width: 100%;
-    max-height: 56vh;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: calc(100% - var(--edit-zoom-height));
     touch-action: none;
 }
 
-#edit-mode-btns button.active {
-    border-color: var(--accent-color);
-    color: var(--text-primary);
-    background-color: rgba(59, 130, 246, 0.1);
+/* A bar of its own, so it never covers the image or a crop handle. */
+.edit-zoom {
+    position: absolute;
+    inset: auto 0 0;
+    display: flex;
+    justify-content: center;
+    height: var(--edit-zoom-height);
+    padding: 0.125rem;
+    background: var(--bg-panel);
+    border-top: 1px solid var(--border-color);
 }
 
-#edit-tolerance-control.hidden {
+.edit-zoom .edit-icon-btn {
+    width: 2rem;
+    height: 2rem;
+}
+
+.edit-zoom-value {
+    min-width: 3.25rem;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
+}
+
+.edit-zoom-value:hover {
+    background-color: var(--border-color);
+}
+
+.edit-options {
+    grid-area: options;
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+    min-height: 0;
+    padding: 1.25rem 1rem;
+    overflow-y: auto;
+    border-left: 1px solid var(--border-color);
+}
+
+.edit-option-list {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.edit-option-list.hidden {
     display: none;
 }
 
-#edit-tolerance-control:not(.hidden) {
-    display: flex;
+.edit-label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--text-muted);
 }
 
-body.edit-mode-open {
-    overflow: hidden;
+.edit-help {
+    margin-top: 0.375rem;
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+.edit-ratios {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.edit-ratios button {
+    padding: 0.5rem 0;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--text-muted);
+    border: 1px solid var(--border-color-light);
+    transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+}
+
+.edit-crop-size {
+    font-variant-numeric: tabular-nums;
+}
+
+.edit-crop-size .edit-label {
+    margin-bottom: 0.125rem;
+}
+
+.edit-keys {
+    display: none;
+    margin-top: auto;
+    padding-top: 1rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    border-top: 1px solid var(--border-color);
+}
+
+.edit-keys > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.25rem 0;
+}
+
+.edit-keys > div.hidden {
+    display: none;
+}
+
+.edit-keys kbd {
+    padding: 0.125rem 0.375rem;
+    font-family: inherit;
+    font-size: 0.6875rem;
+    color: var(--text-secondary);
+    background: var(--border-color);
+}
+
+@media (hover: hover) and (pointer: fine) and (min-height: 600px) and (min-width: 769px) {
+    .edit-keys {
+        display: block;
+    }
+}
+
+.edit-mode-panel button:focus-visible,
+.edit-mode-panel .switch input:focus-visible + .toggle-slider {
+    outline: 2px solid var(--accent-color);
+    outline-offset: -2px;
+}
+
+@media (max-width: 1024px), (max-height: 600px) {
+    #edit-mode-overlay {
+        padding: 0;
+    }
+
+    .edit-mode-panel {
+        max-width: none;
+        max-height: none;
+        border: 0;
+    }
+}
+
+/* Portrait phones: tools move to the bottom, within reach of the thumb. */
+@media (max-width: 768px) and (min-height: 501px) {
+    .edit-mode-panel {
+        grid-template:
+            "header" auto
+            "stage" minmax(0, 1fr)
+            "options" auto
+            "tools" auto / minmax(0, 1fr);
+    }
+
+    .edit-title,
+    .edit-help-extra,
+    .edit-options-intro h4 {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .edit-header {
+        padding: 0.5rem;
+    }
+
+    .edit-header :is(.edit-icon-btn, .edit-btn, .edit-text-btn) {
+        min-width: 2.5rem;
+        height: 2.5rem;
+    }
+
+    /* A steady height keeps the image from jumping between tools. */
+    .edit-options {
+        gap: 0.75rem;
+        min-height: 10.5rem;
+        padding: 0.75rem 1rem;
+        border-left: 0;
+        border-top: 1px solid var(--border-color);
+    }
+
+    .edit-options .edit-help {
+        margin-top: 0;
+    }
+
+    .edit-option-list {
+        gap: 0.75rem;
+    }
+
+    .edit-ratios {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        gap: 0.375rem;
+    }
+
+    #edit-crop-control > div:first-child > .edit-label {
+        display: none;
+    }
+
+    .edit-tools {
+        flex-direction: row;
+        padding-bottom: env(safe-area-inset-bottom);
+        border-right: 0;
+        border-top: 1px solid var(--border-color);
+    }
+
+    .edit-tool {
+        flex: 1;
+        min-height: 3.75rem;
+    }
+
+    .edit-tool.active {
+        box-shadow: inset 0 2px 0 0 var(--accent-color);
+    }
+}
+
+/* Landscape phones: keep the columns, trim everything around the image. */
+@media (max-height: 500px) {
+    .edit-mode-panel {
+        grid-template-columns: 4.25rem minmax(0, 1fr) 15rem;
+    }
+
+    .edit-header {
+        padding: 0.375rem 0.75rem;
+    }
+
+    /* Pinching and the keyboard still zoom. */
+    .edit-stage {
+        --edit-zoom-height: 0rem;
+    }
+
+    .edit-zoom {
+        display: none;
+    }
+
+    .edit-tool {
+        flex: 1;
+        min-height: 0;
+        gap: 0.125rem;
+        font-size: 0.6875rem;
+    }
+
+    .edit-options {
+        gap: 0.75rem;
+        padding: 0.75rem;
+    }
+
+    .edit-option-list {
+        gap: 0.75rem;
+    }
+
+    .edit-help-extra {
+        display: none;
+    }
 }
 
 .drop-zone-delete-btn {

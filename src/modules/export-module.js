@@ -1,4 +1,6 @@
 import { Output, WebMOutputFormat, Mp4OutputFormat, MovOutputFormat, MkvOutputFormat, BufferTarget, CanvasSource, Quality } from 'mediabunny';
+import { getCroppedPixels, renderEditedImage } from './image-edit.js';
+import { getExportContentSize } from './edit-geometry.js';
 
 // Function to draw only the object without background for transparent PNG export
 async function drawObjectOnly(ctx, canvas, state, elapsedTime = 0, drawFinalObject, getAdvancedTransform, getVisualStateAtTime, layerImages, maskImages, hexToRgba) {
@@ -245,126 +247,14 @@ async function startExport(
         objectCanvas.height = contentCanvas.height = finalObjectCanvas.height = offscreenCanvasHeight;
     }
 
-    if (state.object.image.originalElement) {
-        let highResImg = state.object.image.originalElement;
-        const isSVG = state.object.image.isSVG;
-
-        // For SVG, re-render at export resolution instead of upscaling
-        if (isSVG && state.object.image.originalSVGSrc) {
-            const exportWidth = finalExportDims.width || finalExportDims.w;
-            const exportHeight = finalExportDims.height || finalExportDims.h;
-
-            // Calculate target size (80% of canvas as per original logic)
-            const targetWidth = exportWidth * 0.8;
-            const targetHeight = exportHeight * 0.8;
-
-            // Load SVG at native resolution
-            const svgImg = new Image();
-            svgImg.src = state.object.image.originalSVGSrc;
-            await svgImg.decode();
-
-            const sourceAspectRatio = svgImg.width / svgImg.height;
-            const targetAspectRatio = targetWidth / targetHeight;
-
-            let newWidth, newHeight;
-            if (sourceAspectRatio > targetAspectRatio) {
-                newWidth = targetWidth;
-                newHeight = newWidth / sourceAspectRatio;
-            } else {
-                newHeight = targetHeight;
-                newWidth = newHeight * sourceAspectRatio;
-            }
-
-            // Render SVG at export resolution
-            const svgCanvas = document.createElement('canvas');
-            svgCanvas.width = newWidth;
-            svgCanvas.height = newHeight;
-            const svgCtx = svgCanvas.getContext('2d');
-            svgCtx.drawImage(svgImg, 0, 0, newWidth, newHeight);
-
-            const renderedSVG = new Image();
-            renderedSVG.src = svgCanvas.toDataURL();
-            await renderedSVG.decode();
-            highResImg = renderedSVG;
-        } else {
-            // For raster images, upscale if needed
-            const exportTargetsForUpscale = ['1080', '1440', '2160'];
-            if (exportTargetsForUpscale.includes(exportResolutionKey)) {
-                const exportWidth = finalExportDims.width || finalExportDims.w;
-                const exportHeight = finalExportDims.height || finalExportDims.h;
-                const sourceWidth = highResImg.width;
-                const sourceHeight = highResImg.height;
-
-                const targetWidth = exportWidth * 0.8;
-                const targetHeight = exportHeight * 0.8;
-
-                const sourceAspectRatio = sourceWidth / sourceHeight;
-                const targetAspectRatio = targetWidth / targetHeight;
-
-                let newWidth, newHeight;
-                if (sourceAspectRatio > targetAspectRatio) {
-                    newWidth = targetWidth;
-                    newHeight = newWidth / sourceAspectRatio;
-                } else {
-                    newHeight = targetHeight;
-                    newWidth = newHeight * sourceAspectRatio;
-                }
-
-                if (newWidth > sourceWidth || newHeight > sourceHeight) {
-                    const upscaleCanvas = document.createElement('canvas');
-                    upscaleCanvas.width = newWidth;
-                    upscaleCanvas.height = newHeight;
-                    const upscaleCtx = upscaleCanvas.getContext('2d');
-                    upscaleCtx.drawImage(highResImg, 0, 0, newWidth, newHeight);
-
-                    const upscaledImage = new Image();
-                    upscaledImage.src = upscaleCanvas.toDataURL();
-                    await upscaledImage.decode();
-                    highResImg = upscaledImage;
-                }
-            }
-        }
-
-        const paddingX = highResImg.width * 0.25;
-        const paddingY = highResImg.height * 0.25;
-        const paddedCanvas = document.createElement('canvas');
-        const paddedCtx = paddedCanvas.getContext('2d');
-        paddedCanvas.width = highResImg.width + paddingX * 2;
-        paddedCanvas.height = highResImg.height + paddingY * 2;
-        paddedCtx.drawImage(highResImg, paddingX, paddingY);
-        const highResPaddedImg = new Image();
-        highResPaddedImg.src = paddedCanvas.toDataURL();
-        await highResPaddedImg.decode();
-        let exportBaseImg = highResPaddedImg;
-        const cropFrac = state.object.image.cropFrac;
-        if (cropFrac && cropFrac.fw > 0 && cropFrac.fh > 0) {
-            const bw = highResPaddedImg.width;
-            const bh = highResPaddedImg.height;
-            const cx = Math.max(0, Math.min(bw - 1, Math.round(bw * cropFrac.fx)));
-            const cy = Math.max(0, Math.min(bh - 1, Math.round(bh * cropFrac.fy)));
-            const cw = Math.max(1, Math.min(bw - cx, Math.round(bw * cropFrac.fw)));
-            const ch = Math.max(1, Math.min(bh - cy, Math.round(bh * cropFrac.fh)));
-            if (cw < bw || ch < bh || cx > 0 || cy > 0) {
-                const cropCanvas = document.createElement('canvas');
-                cropCanvas.width = cw;
-                cropCanvas.height = ch;
-                cropCanvas.getContext('2d').drawImage(highResPaddedImg, cx, cy, cw, ch, 0, 0, cw, ch);
-                exportBaseImg = cropCanvas;
-            }
-        }
-        if (state.object.eraser.dirty && previewImageElement && previewImageElement.width > 0) {
-            const maskCanvas = document.createElement('canvas');
-            maskCanvas.width = exportBaseImg.width;
-            maskCanvas.height = exportBaseImg.height;
-            const maskCtx = maskCanvas.getContext('2d');
-            maskCtx.drawImage(exportBaseImg, 0, 0);
-            maskCtx.globalCompositeOperation = 'destination-in';
-            maskCtx.drawImage(previewImageElement, 0, 0, maskCanvas.width, maskCanvas.height);
-            maskCtx.globalCompositeOperation = 'source-over';
-            state.object.image.element = maskCanvas;
-        } else {
-            state.object.image.element = exportBaseImg;
-        }
+    // Render the object again from the original image at export resolution
+    const { originalElement, edit, isSVG } = state.object.image;
+    if (originalElement) {
+        const contentSize = getExportContentSize(
+            getCroppedPixels(originalElement, edit), canvas.width, canvas.height,
+            { isSVG, allowUpscale: ['1080', '1440', '2160'].includes(exportResolutionKey) }
+        );
+        state.object.image.element = renderEditedImage(originalElement, edit, contentSize);
     }
 
     isCacheGenerationNeeded = true;
